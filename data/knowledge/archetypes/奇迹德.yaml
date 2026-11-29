@@ -1,0 +1,62 @@
+# 流派画像卡 v0.1 (2026-11-28 初稿, 待审校)
+# 来源: 教学调研(营地/NGA/17173/hsmonk, 2026-11 环境 37.0.2) + 本机语料实测(119 局)
+# 消费方: ①P1 流派画像特征(自动推导列) ②留牌先验 ③军师对战提示
+name: 奇迹德
+name_en: Miracle Druid
+class: DRUID
+format: wild
+size: 30
+deck_code: AAEBAfHGBwL9jQaluwYO/gHTA4/2AuC+A/DUA7ClBK7ABNXSBIHUBIDKBpD0BpX0BqqvB4LaBwAA
+updated: 2026-11-28
+
+archetype:
+  type: combo            # 自闭过牌流
+  engine: "黑市拍卖师(9费,「预备」减费部署) + 0/1费法术链每施放一张抽一张, 一回合抽穿牌库"
+  win_condition: "贴法强(虚灵改装师/顺水漂流)后直伤法术灌脸, 极限约56点; 打不死靠米斯塔·维斯塔3回合后重放全部法术二段爆发"
+  key_cards:
+    - {card: 黑市拍卖师, id: JAIL_718, role: 抽牌引擎, note: "2026-07《逃离紫罗兰监狱》预备机制取代旧巴内斯体系"}
+    - {card: 占领冷齿矿洞, role: 定向检索引擎(抽费用极值)}
+    - {card: 虚灵改装师, role: 法强载体}
+    - {card: 顺水漂流, role: 法强载体}
+    - {card: 米斯塔·维斯塔, role: 二段爆发}
+  sister_form: "换家形态(托瓦格尔国王+寒光智者疲劳): 打冰箱/百甲类慢速更稳, 同引擎不同终结"
+  mechanics_notes:
+    - "预备: 拖出带预备标记的牌, 消耗剩余法力为其减费并额外再减1费(剩3费可减4费); 当回合不能再打出, 每牌只能预备一次, 至少消耗1费才能预备"
+    - "实战节奏: 一般3-4费预备拍卖师, 4-5费准时下场"   # ← planner/DFS 未来建模预备机制时的语义依据
+
+curve: {0: 10, 1: 12, 2: 5, 5: 1, 9: 2}   # 本机 decklist 统计, 27/30 张 ≤2 费
+
+mulligan:
+  always_keep: [黑市拍卖师, 占领冷齿矿洞, 波涛形塑, 水栖形态, 生物计划]
+  fuel_situational: [雷霆绽放, 月火术, 激活, 顺水漂流]      # 约54-55%在手胜率, 视手牌留
+  toss: [活体根须, 虚灵改装师, 米斯塔·维斯塔, 建造水晶塔, 生命缚誓者的礼物, 光子炮台, 月光射线]
+  vs_aggressive: "通用留牌不变 + 优先保月光射线/光子炮台廉价解场, 目标4-5费启动; 后手更稳(59% vs 先手53%)"
+  vs_slow: "全力提速, 启动回合前不打直伤(省伤害); 对法师类慢速激活/生物计划可试探法术反制"
+  # keep 率依据 hsmonk 在手胜率(拍卖师62%/矿洞59%), 非本机数据——本机 mulligan 决策行不足独立验证
+
+matchups:   # local=本机实测 | web=hsmonk 钻石-传说近7天 | 两者独立来源
+  WARRIOR:  {local: {n: 18, win: 0.44}, web: 0.42, why: "海盗战抢脸速度快于启动线", play: "更早启动; 未查到专项攻略(调研空白)"}
+  MAGE:     {local: {n: 6, win: 0.33},  web: 0.38, why: "奥秘法/冰箱拦直伤斩杀", play: "换家形态更稳; 激活/生物计划试探反制"}
+  PRIEST:   {local: {n: 12, win: 0.83}, web: 0.61, play: "优势, 正常节奏"}
+  PALADIN:  {local: {n: 9, win: 0.67},  web: 0.70}
+  HUNTER:   {local: {n: 5, win: 0.80},  web: 0.63}
+  DRUID:    {local: {n: 20, win: 0.55}, web: 0.57, why: "内战比马速"}
+  WARLOCK:  {local: {n: 18, win: 0.61}, web: 0.61, play: "对恩佐斯猪术等OTK是比启动速度"}
+  ROGUE:    {web: 0.63}
+  DEMONHUNTER: {local: {n: 4, win: 0.75}, web: 0.62}
+  SHAMAN:   {local: {n: 3, win: 0.67}, web: 0.60}
+  threats: [脏鼠, 吃手手, 洛欧塞布, 冰箱]   # 怕单卡破坏: 拍卖师被拉/吃即断粮
+
+stats_local:
+  games: 119
+  win_rate: 0.61          # 71胜46负
+  avg_turns: 8.3
+  meta_context: "营地狂野环境报告(2026-11-12, 37.0.2): 热度2.2%, 胜率55.7%, 钻石段优于传说段; hsmonk ~3924场 56%"
+
+sources_web:
+  - "一家独大|狂野环境报告(营地 2026-11-12): https://www.iyingdi.com/tz/post/5813276"
+  - "双形态奇迹德!36.4补丁后狂野卡组推荐(17173 2026-08-31): https://news.17173.com/content/08312026/200027799.shtml"
+  - "狂野奇迹德卡组代码(3DM转网易大神): https://ol.3dmgame.com/gl/357787.html"
+  - "hsmonk Wild Miracle Druid 数据页: https://hsmonk.com/decks/048035783c61"
+  - "预备关键词机制预览(清风炉石酒馆, 知乎 2026-06-04): https://zhuanlan.zhihu.com/p/2045673913313649452"
+code_match: "本机卡组与 hsmonk 狂野奇迹德榜首构筑逐卡一致(16卡位全同); 未找到逐字符相同原帖"

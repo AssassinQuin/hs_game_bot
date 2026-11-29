@@ -1,0 +1,28 @@
+# 对手疑似卡组候选库(军师"流派识别"的识别原料, 用户手动维护)
+#
+# ── 怎么加一个候选卡组 ─────────────────────────────────────────
+# 在下面 candidates: 列表末尾追加一条(两行, 缩进与示例对齐):
+#   - name: 流派名              # 随意起; 建议与 data/knowledge/archetypes/
+#                              #   下同名画像卡一致, 才能取到其 matchups 对战策略
+#     deck_code: 卡组代码        # 游戏里"复制套牌"得到的代码, 30/40 卡组都支持
+# 保存即生效: 监控批尾自动重读(文件签名失效判据), 无需重启。
+#
+# ── 规则(工程约定, 改代码前先看 hsbot/deckmatch.resolve_candidates) ──
+#   * 本文件存在且整体格式合法 → 以本文件为准(识别只用这里的候选;
+#     画像卡目录 data/knowledge/archetypes/*.yaml 此时只作"我方流派"
+#     对战策略文本源);
+#   * 本文件缺失或整体格式坏(yaml 语法错 / 顶层不是映射 / 无 candidates
+#     列表键) → 自动回退画像卡目录里的 deck_code;
+#   * 单条坏了(代码解不开 / 缺 name)只跳过该条, 其余照常 —— 日志有 WARNING;
+#   * candidates: 留空列表 = 有意关闭识别(不回退, 宁缺勿错)。
+#
+# ── 当前内容: 四张画像卡的初始 code(2026-11-29 预填) ──
+candidates:
+  - name: 奇迹德
+    deck_code: AAEBAfHGBwL9jQaluwYO/gHTA4/2AuC+A/DUA7ClBK7ABNXSBIHUBIDKBpD0BpX0BqqvB4LaBwAA
+  - name: 40-戴欧斯德
+    deck_code: AAEBAfHGBxBA6QHsFeC7AqDNAvX8AtqdA5XNA4mLBJfvBOKkBf3EBdv6Ba7ABtuXB5mxBwxf5AiP9gKM+wLougOK4AOvgASuwASaoAaJoQaqrwfZxAcAAQPFBP3EBf3rAv3EBZ/0Bv3EBQAA
+  - name: boarlock
+    deck_code: AAEBAcn1AgTX7QPlsATfggeF6wcN/A+NxwLnywL40AK1uQPT+QO4uAXT+gWEngb3owaVswaEmQfWvgcAAA==
+  - name: 铺场瞎
+    deck_code: AAEBAYfPBgz8owOVzQP39gPu7QScmgbungbEuAb8wAaKqgeSqgeTqgfisQcJqbwD8skDztID9fYDivcDn/EG4/EGkr8Hk+gHAAA=

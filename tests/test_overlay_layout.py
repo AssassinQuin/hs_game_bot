@@ -1,6 +1,6 @@
-"""三区布局(2026-09-14 用户定版): 上部信息区两行六格(可斩伤害含法强/法力默认1)
-+ 中上部推荐区(推荐打法 top3, 不透明) + 局终清空日志并重置上部。
-上/中上部背景真不透明: 日志区背景色镂空(transparentcolor), 面板保持实底。"""
+"""信息区(2026-11-29 视觉返工: 顶栏 对手口径单行, 分段数据到了才出,
+空态等待小字; 五格已下线) + 中上部推荐区(推荐打法 top3) + 局终重置各区。
+2026-11-29 ③: 底部日志展示区已移除(渲染面=面板, 控制台不受影响)。"""
 import queue
 
 import pytest
@@ -23,8 +23,7 @@ def ensure_display():
 # 与 test_overlay_smoke 同款基础机读字段(+ mana 新键)
 _BASE = {"enemy_total": 40, "enemy_hp": 40, "enemy_armor": 0,
          "lethal": 14, "lethal_hand": 0, "lethal_deck": 14,
-         "lethal_board": 0, "can_kill": False, "lethal_est": False,
-         "spellpower": 0,
+         "lethal_board": 0, "can_kill": False, "spellpower": 0,
          "ramp": 10, "ramp_hand": 2, "ramp_deck": 8,
          "cost_list": 45, "cost_deck": 33, "cost_hand": 12,
          "discount": {"cards": 1, "total": 2, "sources": ["生命缚誓者的礼物"]},
@@ -55,6 +54,93 @@ def test_stat_fields_exposes_mana(tmp_path):
     f = stat_fields(st, knowledge=None, carddb=db, analyzer=EffectAnalyzer(db))
     assert f["mana"] == st.mana_now(st.friendly_key)
     assert f["mana_res"] == st.mana_fields(st.friendly_key)["res"]
+    assert f["opp_deck_total"] is None           # 未捕获 → None(诚实)
+    assert f["opp_deck_left"] is None            # 无牌库实体 → 剩余也不出(诚实)
+
+
+def test_stat_fields_and_text_carry_opp_deck_total(tmp_path):
+    """对面牌库总数(2026-09-17 用户拍板: 归上方信息区)走机读字段;
+    stat_text 携带它 —— 它是信息区"变化才发"的去重键, 捕获后必须触发重发;
+    未捕获(None) → 文本零变化。"""
+    from hsbot.carddb import CardDB
+    from hsbot.analysis import EffectAnalyzer
+    from hsbot.render import stat_fields, stat_text
+
+    p = tmp_path / "cards.json"
+    p.write_text("[]", encoding="utf-8")
+    db = CardDB(p)
+    st, _ = mk_store()
+    mk_heroes(st)
+    kw = dict(knowledge=None, carddb=db, analyzer=EffectAnalyzer(db))
+    f0 = stat_fields(st, **kw)
+    t0 = stat_text(f0)
+    assert "对面牌库" not in t0                   # 零变化钉子: 未捕获不出现
+    st.opp_deck_total = 40
+    f = stat_fields(st, **kw)
+    assert f["opp_deck_total"] == 40
+    assert "对面牌库40" in stat_text(f)
+
+
+def test_stat_fields_and_text_opp_deck_total_and_left(tmp_path):
+    """总数+剩余双显示(2026-11-28 用户拍板): 剩余=实时 deck_count(机读事实),
+    随对面抽牌下降、总数(开局捕获先验)不变; 对手未解析/0 张(夹具无牌库)
+    → None 诚实不出; 只剩无总(未捕获)降级为"对面牌库剩N"。"""
+    from hearthstone.enums import CardType, GameTag
+    from hsbot.carddb import CardDB
+    from hsbot.analysis import EffectAnalyzer
+    from hsbot.render import stat_fields, stat_text
+
+    p = tmp_path / "cards.json"
+    p.write_text("[]", encoding="utf-8")
+    db = CardDB(p)
+    st, _ = mk_store()
+    mk_heroes(st)
+    for i in range(3):
+        st.apply(mk_full(100 + i, "CS2_066", CARDTYPE=CardType.MINION.value,
+                         ZONE=Zone.DECK.value, CONTROLLER=2))
+    kw = dict(knowledge=None, carddb=db, analyzer=EffectAnalyzer(db))
+    f0 = stat_fields(st, **kw)
+    assert f0["opp_deck_left"] == 3
+    assert "对面牌库剩3" in stat_text(f0)         # 未捕获总数 → 只出剩余
+    st.opp_deck_total = 40
+    f = stat_fields(st, **kw)
+    assert "对面牌库40·剩3" in stat_text(f)
+    # 对面抽一张(DECK→HAND) → 剩余下降, 总数不变
+    st.apply(mk_tag(100, GameTag.ZONE, Zone.HAND.value))
+    assert "对面牌库40·剩2" in stat_text(stat_fields(st, **kw))
+
+
+def test_stat_panel_headline_first_line():
+    """顶栏(2026-11-29 视觉返工 v3 图标版): 部件行分段到了才显示, 全缺回
+    等待态; 五格已下线。"""
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        from hsbot.overlay import _DEFAULT_COLORS, _StatPanel
+        p = _StatPanel(tk, root, dict(_DEFAULT_COLORS), 10)
+        assert not hasattr(p, "cells")              # 五格下线(用户追加令)
+        assert p._idle.winfo_manager() == "grid"    # 初始空态
+        assert p._top.winfo_manager() == ""
+        p.update(dict(_BASE))
+        assert p._top.winfo_manager() == "grid"
+        assert p._cells["hp"][2].cget("text") == "40"
+        assert p._cells["armor"][2].cget("text") == "+0"
+        assert p._cells["deck"][0].winfo_manager() == ""   # 无牌库字段: 隐藏
+        p.update({**_BASE, "opp_deck_total": 40, "opp_deck_left": 37})
+        assert p._cells["deck"][2].cget("text") == "40"
+        assert p._left.cget("text") == "剩 37"
+        p.update({**{k: v for k, v in _BASE.items() if k != "enemy_total"},
+                  "enemy_total": None, "opp_deck_total": 40,
+                  "opp_deck_left": None})
+        assert p._cells["deck"][2].cget("text") == "40"
+        assert p._left.winfo_manager() == ""        # 剩缺 → 隐藏(不出孤段)
+        p.update({**{k: v for k, v in _BASE.items() if k != "enemy_total"},
+                  "enemy_total": None, "opp_deck_total": None,
+                  "opp_deck_left": 37})
+        assert p._cells["deck"][0].winfo_manager() == ""   # 总数缺: 整段隐藏
+        assert p._cells["hp"][2].cget("text") == "40"
+    finally:
+        root.destroy()
 
 
 def test_advice_rows_wording():
@@ -75,38 +161,20 @@ def test_advice_rows_wording():
 
 # ================= overlay: 面板 =================
 
-def test_stat_panel_new_cells():
-    """六格布局: 可斩伤害格(2026-09-18 口径)细节双形态 —— 法力可行链
-    (场+线+潜力库) / 理论粗估(手+库+场); 可斩数值转亮橙(lethal 新色键);
-    法力格缺数据默认 1; 回费细节按 库+手(卡组、手牌)序; 减费格不变。"""
+def test_stat_panel_cells_removed():
+    """五格整体下线(2026-11-29 用户追加令): 面板无 cells; stat 更新携带
+    lethal/mana 等多余键被忽略不崩; reset 顶栏回等待态。"""
     root = tk.Tk()
     root.withdraw()                    # 测试不显示 UI
     try:
         from hsbot.overlay import _DEFAULT_COLORS, _StatPanel
-        assert ("lethal", "可斩伤害") in _StatPanel._CELLS   # 标签更名
         p = _StatPanel(tk, root, dict(_DEFAULT_COLORS), 10)
-        p.update(dict(_BASE))
-        assert p.cells["mana"][0].cget("text") == "2"
-        assert p.cells["mana"][1].cget("text") == "水晶2/3"
-        assert p.cells["lethal"][1].cget("text") == \
-            "场0+线0 · 潜力库14 · 法强0"
-        assert p.cells["lethal"][0].cget("foreground") == \
-            _DEFAULT_COLORS["stat"]                    # 不可斩: 常规色
-        p.update({**_BASE, "can_kill": True})
-        assert p.cells["lethal"][1].cget("text") == \
-            "可斩 场0+线0 · 潜力库14 · 法强0"
-        assert p.cells["lethal"][0].cget("foreground") == \
-            _DEFAULT_COLORS["lethal"]                  # 可斩: 亮橙新色键
-        p.update({**_BASE, "lethal_est": True})        # 理论粗估形态
-        assert p.cells["lethal"][1].cget("text") == \
-            "理论 手0+库14+场0 · 法强0"
-        p.update({k: v for k, v in _BASE.items()
-                  if k not in ("mana", "mana_res")})
-        assert p.cells["mana"][0].cget("text") == "1"     # 默认 1(用户定版)
-        assert p.cells["mana"][1].cget("text") == ""
+        p.update(dict(_BASE))                       # 含 lethal/mana 等键: 忽略
+        assert not hasattr(p, "cells")
+        assert p._cells["hp"][2].cget("text") == "40"
         p.reset()
-        assert p.cells["enemy"][0].cget("text") == "—"
-        assert p.cells["mana"][0].cget("text") == "1"
+        assert p._idle.winfo_manager() == "grid"
+        assert p._top.winfo_manager() == ""
     finally:
         root.destroy()
 
@@ -171,7 +239,7 @@ def test_advice_panel_line_data_advice_priority():
 
 def _run_capture(monkeypatch, q, data_dir, cfg_extra=None, after_ms=800):
     """冒烟跑完整窗(mainloop 定时销毁, withdraw 不扰前台), 关窗前抓取
-    日志文本/面板/推荐区终态。"""
+    面板第一行/推荐区终态(2026-11-29 ③: 日志展示区已移除, 无日志面)。"""
     from hsbot.config import Config
     from hsbot.overlay import OverlayWindow
 
@@ -186,9 +254,14 @@ def _run_capture(monkeypatch, q, data_dir, cfg_extra=None, after_ms=800):
         def _close():
             win = holder.get("win")
             if win is not None:
-                holder["body"] = win._txt.get("1.0", "end")
-                holder["enemy"] = win._panel.cells["enemy"][0].cget("text")
-                holder["mana"] = win._panel.cells["mana"][0].cget("text")
+                holder["top"] = ({} if win._panel._top.winfo_manager() == ""
+                                 else {**{k: win._panel._cells[k][2].cget("text")
+                                          for k in win._panel._cells
+                                          if win._panel._cells[k][0].winfo_manager() == "grid"},
+                                       **({"left": win._panel._left.cget("text")}
+                                          if win._panel._left.winfo_manager() == "grid"
+                                          else {})})
+                holder["idle"] = win._panel._idle.cget("text")
                 holder["advice"] = [l.cget("text") for l in win._advice._labels]
             self.destroy()
 
@@ -211,10 +284,9 @@ def _run_capture(monkeypatch, q, data_dir, cfg_extra=None, after_ms=800):
     raise last
 
 
-def test_game_end_clears_log_and_resets_panels(ensure_display, monkeypatch,
-                                               tmp_path):
-    """局终(打完一局): 清空日志流水(仅留终局行) + 重置上区面板(敌血回 —,
-    法力回默认 1) + 清空推荐区 —— 用户 2026-09-14 定版。"""
+def test_game_end_resets_panels(ensure_display, monkeypatch, tmp_path):
+    """局终(打完一局): 重置上区面板(首行回常驻占位, 注记清空) + 清空
+    推荐区 —— 2026-09-14 定版; 日志清空动作随 2026-11-29 ③ 移除(无日志面)。"""
     q = queue.Queue()
     q.put(("chain", "[T1·我] 起手可留: X"))
     q.put(("stat", "敌 40 │ 斩杀 14", "stat", dict(_BASE)))
@@ -224,10 +296,8 @@ def test_game_end_clears_log_and_resets_panels(ensure_display, monkeypatch,
     q.put(("game_end", end_text))
     h = _run_capture(monkeypatch, q, str(tmp_path))
     assert q.empty()
-    assert h["body"].rstrip() == end_text, "局终旧日志未清空"  # get() 恒多一个
-    # Text 强制尾换行, 用 rstrip 归一
-    assert h["enemy"] == "—", "上区敌血未重置"
-    assert h["mana"] == "1", "上区法力未回默认 1"
+    assert h["idle"] == "等待对局开始…", "上区顶栏未回等待态"
+    assert h["top"] == {}, "上区部件行未隐藏"
     assert h["advice"] == ["", "", ""], "推荐区未清空"
 
 
@@ -277,8 +347,10 @@ def test_advice_line_cleared_on_game_end(ensure_display, monkeypatch,
 
 def test_transparent_log_and_opaque_panels(ensure_display, monkeypatch,
                                            tmp_path):
-    """上/中上部真不透明: 整窗 alpha=1.0, 日志区背景色被 transparentcolor
-    镂空(游戏透出, 面板实底); 关闭开关回退旧行为(整窗 overlay_alpha)。"""
+    """整窗实底(2026-11-29 ③ 日志展示区已移除): 开关沿旧语义 ——
+    默认 alpha=1.0 全不透明(transparentcolor 镂空色仍设置, 但已无面板
+    使用该色=无镂空像素); 关闭开关回退旧行为(整窗 overlay_alpha);
+    窗口不再有日志 Text 面。"""
     from hsbot.overlay import OverlayWindow, _LOG_BG_MAGIC
 
     def run_once(cfg_extra):
@@ -286,7 +358,6 @@ def test_transparent_log_and_opaque_panels(ensure_display, monkeypatch,
                      "data_dir": str(tmp_path), **cfg_extra}
         from hsbot.config import Config
         cfg = Config.load(cfg_extra)
-        orig = tk.Tk.mainloop
         holder: dict = {}
 
         def mainloop_probe(self, n=0):
@@ -294,7 +365,7 @@ def test_transparent_log_and_opaque_panels(ensure_display, monkeypatch,
             win = holder["win"]
             holder["tc"] = self.attributes("-transparentcolor")
             holder["alpha"] = float(self.attributes("-alpha"))
-            holder["txt_bg"] = win._txt.cget("bg")
+            holder["has_txt"] = hasattr(win, "_txt")   # 日志面已移除
             self.destroy()
 
         monkeypatch.setattr(tk.Tk, "mainloop", mainloop_probe)
@@ -304,25 +375,10 @@ def test_transparent_log_and_opaque_panels(ensure_display, monkeypatch,
         return holder
 
     h = run_once({})
-    assert h["tc"] == _LOG_BG_MAGIC, "日志区背景未镂空"
+    assert h["tc"] == _LOG_BG_MAGIC, "镂空色未设置(开关沿旧语义)"
     assert h["alpha"] == 1.0, "不透明模式下整窗应为全不透明"
-    assert h["txt_bg"] == _LOG_BG_MAGIC
+    assert h["has_txt"] is False, "日志展示区应已移除"
     h = run_once({"overlay_log_transparent": False, "overlay_alpha": 0.72})
     assert h["tc"] in ("", "transparent")           # 未设置镂空色
     assert h["alpha"] == 0.72
-    assert h["txt_bg"] == "#0d1117"
-
-
-def test_stat_panel_lethal_color_missing_key_falls_back():
-    """旧 config 无 lethal 色键: can_kill 回退 stat 色(向后兼容)。"""
-    root = tk.Tk()
-    root.withdraw()
-    try:
-        from hsbot.overlay import _DEFAULT_COLORS, _StatPanel
-        colors = {k: v for k, v in _DEFAULT_COLORS.items() if k != "lethal"}
-        p = _StatPanel(tk, root, colors, 10)
-        p.update({**_BASE, "can_kill": True})
-        assert p.cells["lethal"][0].cget("foreground") == \
-            _DEFAULT_COLORS["stat"]
-    finally:
-        root.destroy()
+    assert h["has_txt"] is False

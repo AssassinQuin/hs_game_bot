@@ -33,6 +33,27 @@ TAG_PREPARE = 4354                       # 同上; IntEnum 与 int 等值可比/
 SPELLPOWER_TYPES = ("SPELL", "HERO_POWER")   # 只有法术/英雄技能吃法强
 COIN_CARD_IDS = ("GAME_005",)            # 硬币的稳定 card_id(其余以 COIN 前缀识别)
 
+# ---- 出牌建议开口门槛(每流派双门, 2026-11-28 立法变更; 消费方 hsbot/play_ai.py
+#      gate_pass, 措辞降级结论词归 render) ----
+# 依据(docs/PLAY_ADVICE.md §1-T2 立法变更记录, 替代原"语料<300 局不出排序"
+# 统一门): 四流派实测(素材行=决策点, 时序留出 AUC)——
+# 奇迹德 411 行/0.749 · boarlock 155 行/0.607 · 40-戴欧斯德 102 行/0.392 ·
+# 铺场瞎 28 行/无法评估(留出仅 4 行单类)。
+PLAY_ROW_MIN = 100       # 决策点行数下限 = 留牌功效算术下限(小语料评分噪声大,
+                         # 教训见 docs/MULLIGAN_AI.md §8: 门控不过退回低风险输出)
+PLAY_AUC_GATE = 0.60     # 时序留出 AUC 下限: 压线放行 boarlock(155 行/0.607)并
+                         # 拦住 40-戴欧斯德(102 行/0.392); 与留牌 LR_AUC_GATE(0.55,
+                         # mulligan_ai.py)同源而更严 —— 出牌建议直接影响操作, 宁严勿滥
+PLAY_FULL_GAMES = 300    # "完整可信"措辞档位(不再是开口门): 流派局数 <300 →
+                         # 建议带 limited=true 机读字段, 降级措辞归 render
+
+# ---- 对手流派识别开口线(消费方 hsbot/deckmatch.identify, 2026-11-28 第1轮
+#      审计收编: 兑现 deckmatch 模块内"收尾统一收编 consts.py"挂账) ----
+SIM_MIN = 0.6            # 相似度开口线: 已见牌命中率低于此值不判"疑似流派" ——
+                         # 大半已见牌与候选卡表不符时说"疑似X"是编造, 降级走
+                         # 职业键(宁漏勿错)。0.6 = 至少六成已见牌落在候选卡表
+                         # 内; 独有签名牌(如黑市拍卖师之于奇迹德)单张即可到 1.0
+
 # ---- 职业(留牌 AI/显示) ----
 CLASS_ZH = {"WARRIOR": "战士", "SHAMAN": "萨满", "ROGUE": "潜行者",
             "PALADIN": "圣骑士", "HUNTER": "猎人", "DRUID": "德鲁伊",

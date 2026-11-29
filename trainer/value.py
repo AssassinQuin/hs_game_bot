@@ -58,10 +58,14 @@ def train(material_dir: Path | str, out_dir: Path | str) -> dict:
 
     metrics = {"n_rows": len(rows), "n_train": len(xtr), "n_test": len(xte),
                "n_features": len(names), "features": names,
-               # 语料局数(组数): 实时军师的开口门槛依据(hsbot/play_ai.py
-               # PLAY_N_GAMES_MIN=300, docs/PLAY_ADVICE.md §1-T2)
+               # 语料局数(组数): "完整可信"措辞档依据(hsbot/play_ai.py
+               # limited + consts.PLAY_FULL_GAMES, docs/PLAY_ADVICE.md §1-T2)
                "n_games": len({str(r.get("src", "")).split("#")[0]
                                for r in rows})}
+    # 出牌建议开口双门消费的两字段(hsbot/play_ai.gate_pass: n_rows/test_auc,
+    # 2026-11-28 每流派双门立法): 恒写入, AUC 无法评估(留出段单类等)时写
+    # null —— 缺字段会被门槛当旧产物静默, 故显式补齐; n_rows 已恒在
+    metrics["test_auc"] = None
     if len(set(ytr)) == 2 and len(set(yte)) == 2:
         m = new_model().fit(xtr, ytr)
         pte = m.predict_proba(xte)[:, 1]

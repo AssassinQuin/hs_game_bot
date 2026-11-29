@@ -10,12 +10,15 @@ read_latest 按 mtime 热更新, 无模型/坏产物 → 静默降级(advise 返
 score = 价值模型 P(胜|局面)。分层铁律: 本层只回机读事实(候选/分数/ΔP),
 措辞("推荐/不动")与结论阈值归 render。
 
-开口门槛 PLAY_N_GAMES_MIN: 语料 <300 局不出排序, 只出 T1 斩杀线。
-依据 = docs/PLAY_ADVICE.md §1-T2 原文"语料 <300 局不出排序"(§1-T5 的 MCTS
-重启前提"价值模型在 300+ 局上 AUC 稳定达标"取同源数字); 统计功效教训来自
-留牌 v3 评审(docs/MULLIGAN_AI.md §8): 小语料上评分噪声大, 门控不过就退回
-低风险输出 —— 出牌建议直接影响操作, 宁静默勿瞎推。门槛随语料自动伸缩:
-训练器重训产物的 value_meta.json n_games 达标即自动开口, 无需配置。
+开口门槛(2026-11-28 立法变更, 每流派双门): value_meta.json 的决策点行数
+≥PLAY_ROW_MIN 且 时序留出 AUC ≥PLAY_AUC_GATE 才出排序; 缺任一字段=旧产物,
+诚实静默(向后兼容)。300 局降为"完整可信"措辞档: 流派局数 <300 → 建议带
+limited=true 机读字段, 降级措辞归 render。依据与依据注释 = docs/PLAY_ADVICE.md
+§1-T2 立法变更记录 + consts.py(压线放行 boarlock 155行/0.607, 拦住 40德
+102行/0.392; 与留牌 LR_AUC_GATE=0.55 同源而更严); 统计功效教训来自留牌 v3
+评审(docs/MULLIGAN_AI.md §8): 小语料上评分噪声大, 门控不过就退回低风险输出
+—— 出牌建议直接影响操作, 宁静默勿瞎推。门槛随语料自动伸缩: 训练器重训产物
+的 value_meta.json 双门达标即自动开口, 无需配置。
 """
 from __future__ import annotations
 
@@ -26,10 +29,12 @@ from pathlib import Path
 
 from hearthstone.enums import GameTag
 
+from .consts import PLAY_AUC_GATE, PLAY_FULL_GAMES, PLAY_ROW_MIN
+
 log = logging.getLogger(__name__)
 
-# ── 开口门槛与输出规模(依据见模块 docstring; 结论词/展示归 render) ──
-PLAY_N_GAMES_MIN = 300     # 语料局数门槛: 未达线 advise 恒 None(静默)
+# ── 开口门槛常量(PLAY_ROW_MIN/PLAY_AUC_GATE/PLAY_FULL_GAMES)在 consts.py,
+#    依据注释随常量; 此处只留本层输出规模 ──
 PLAY_TOP_K = 3             # 候选上限(与悬浮窗推荐区 top3 同一定版)
 
 
@@ -56,6 +61,21 @@ def read_latest(root: Path | str) -> tuple[str | None, dict]:
         # 坏产物静默变"无模型"无从排查(mulligan 审计同款教训): 留一条 warning
         log.warning("出牌价值模型读取失败(%s): %s —— 出牌建议静默降级", root, exc)
         return None, {}
+
+
+def gate_pass(meta: dict) -> bool:
+    """开口双门(2026-11-28 立法, docs/PLAY_ADVICE.md §1-T2): 每流派独立判定,
+    决策点行数 ≥PLAY_ROW_MIN 且 时序留出 AUC ≥PLAY_AUC_GATE 才开口排序。
+    常量依据注释在 consts.py(四流派实测压线)。缺任一字段(null/非数值) =
+    旧产物或"AUC 无法评估", 按不过门计 → 诚实静默(向后兼容)。"""
+    if not isinstance(meta, dict):
+        return False
+    rows = meta.get("n_rows")
+    auc = meta.get("test_auc")
+    for v in (rows, auc):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return False
+    return rows >= PLAY_ROW_MIN and auc >= PLAY_AUC_GATE
 
 
 # ════════════════════ 候选枚举(深度 1 世界节点) ════════════════════
@@ -169,6 +189,7 @@ class PlayAdvisor:
     用法: advisor.advise(store, analyzer) → 事实 dict | None(无模型/未达门槛/
     无候选)。事实字段(机读, 措辞归 render):
       kind="play_offer" / version / n_games / turn / baseline("不动"的 P(胜))
+      limited = 流派局数 <PLAY_FULL_GAMES(完整可信措辞档之外), 降级措辞归 render
       candidates = [{actions[(cid, 实付费)...], names, cost, p, delta_p}, …]
     打分口径: 每个候选 = 基线快照 + 特征差分 → P(胜); delta_p = p − baseline
     (相对"不动"的胜率增量, docs §2 统计最优级)。"""
@@ -206,9 +227,10 @@ class PlayAdvisor:
         self._refresh()
         if self._model is None:
             return None                       # 无模型: 静默降级(只出 T1 斩杀线)
-        n_games = int(self._meta.get("n_games") or 0)
-        if n_games < PLAY_N_GAMES_MIN:
-            return None                       # 语料门槛未达: 不出排序
+        meta = self._meta or {}
+        if not gate_pass(meta):
+            return None                       # 双门未达(行数/AUC/缺字段): 不出排序
+        n_games = int(meta.get("n_games") or 0)
         me = st.friendly_key
         if me is None or not st.is_my_turn():
             return None
@@ -226,5 +248,6 @@ class PlayAdvisor:
                            "p": p, "delta_p": p - baseline})
         scored.sort(key=lambda r: (-r["p"], r["cost"]))   # 平分取更省(planner 同思想)
         return {"kind": "play_offer", "version": self._ver, "n_games": n_games,
+                "limited": n_games < PLAY_FULL_GAMES,
                 "turn": snap["turn"], "baseline": baseline,
                 "candidates": scored[:PLAY_TOP_K]}

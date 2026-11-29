@@ -120,9 +120,13 @@ def main(argv=None) -> int:
             print("跳过: " + " │ ".join(f"{k} {v}" for k, v in stats["skip"].items()))
         return 0
     metrics = value.train(out, out)
+    auc = metrics.get("test_auc")
+    # 0.0 是合法评估值(最差=完全反向排序, 理论可达), 不能走 or 兜底 ——
+    # falsy 被吞成"—"后与 None(无法评估)不可区分(第1轮审计)
+    auc_txt = "—" if auc is None else auc
     print(f"── 价值模型 ({deck}) ──")
     print(f"素材 {metrics['n_rows']} 行 │ 时序留出 {metrics['n_train']}/{metrics['n_test']} "
-          f"│ AUC {metrics.get('test_auc', '—')} │ 特征 {metrics['n_features']} 维")
+          f"│ AUC {auc_txt} │ 特征 {metrics['n_features']} 维")
     print(f"模型: {out / 'value.pkl'}")
     return 0
 

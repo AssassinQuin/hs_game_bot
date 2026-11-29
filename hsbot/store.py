@@ -107,6 +107,9 @@ class GameStore:
         self.played_cids: set[str] = set()
         self._choice_pid: dict[int, PlayerKey] = {}
         self._mulligan_emitted: set[int] = set()
+        self.opp_deck_total: int | None = None  # 对面牌库总数(发牌包捕获基线)
+        self.opp_deck_exited: int | None = None  # 已离库未回张数(捕获时回填)
+        self._opp_deck_out: set[int] = set()     # 离库未回的对面实体号
         self._discover: dict[int, dict] = {}
         self._discover_emitted: set[int] = set()
         self.last_discover: dict | None = None   # 我方最近一次发现 {source/picked/unpicked}
@@ -266,6 +269,17 @@ class GameStore:
 
     def deck_count(self, key: PlayerKey) -> int:
         return len(self.deck_entities(key))
+
+    def opp_deck_total_now(self) -> int | None:
+        """对面牌库总数(活账, 2026-11-29 战士局实证): 剩余 + 已离库未回。
+        霍格复制等"新实体入库"自动抬总数, 换牌回库不虚抬; 未捕获基线
+        (opp_deck_exited=None) → 回退一次性捕获值, 仍无 → None(诚实不编造)。"""
+        if self.opp_deck_exited is None:
+            return self.opp_deck_total
+        opp = self.opponent_key()
+        if opp is None:
+            return self.opp_deck_total
+        return self.deck_count(opp) + self.opp_deck_exited
 
     def graveyard_count(self, key: PlayerKey) -> int:
         return sum(1 for e in self._of(key) if e.zone == Zone.GRAVEYARD)
@@ -599,6 +613,20 @@ class GameStore:
         cid = self.cid_of(e.id)
         if value == Zone.PLAY.value:
             self._entered_play.add(e.id)   # 召唤失调信号(回合开始清空)
+        # 对面牌库活账(2026-11-29 战士局实证): 离库记出、回库销账 ——
+        # 总数=剩余+已离库 恒自洽; 霍格复制=新实体入库(不销账)自动抬总数;
+        # 换牌回库=销账, 总数不虚抬。未捕获基线前不记账(捕获时回填)。
+        opp_key = self.opponent_key()
+        if (opp_key is not None and ctrl == opp_key
+                and self.opp_deck_exited is not None):
+            if old_zone == Zone.DECK.value and value != Zone.DECK.value:
+                if e.id not in self._opp_deck_out:
+                    self._opp_deck_out.add(e.id)
+                    self.opp_deck_exited += 1
+            elif value == Zone.DECK.value and old_zone != Zone.DECK.value:
+                if e.id in self._opp_deck_out:
+                    self._opp_deck_out.discard(e.id)
+                    self.opp_deck_exited -= 1
         if (value == Zone.DECK.value and old_zone == Zone.SETASIDE.value
                 and ctrl == self.friendly_key and cid):
             self._emit_event({"kind": "back_to_deck", "card_id": cid, "actor": ctrl})
@@ -961,6 +989,39 @@ class GameStore:
                     self.friendly_key = key
             self.mulligan[key] = MulliganState(offered=list(p.choices or []))
             self._choice_pid[p.id] = key
+            # 对面牌库总数(2026-09-17 实证: CREATE_GAME 双方 DECK 实体整批建出,
+            # 发牌包时刻对面一张未抽 → deck_count 即总数)。首个能证明对面的
+            # 发牌包捕获一次并随该事件出显示; 捕获不到(0/主客未明)不出 —— 不编造
+            just_total = None
+            if self.opp_deck_total is None:
+                opp = self.opponent_key()
+                if opp is None and self.friendly_key is None and self.battletag:
+                    nm = getattr(p.entity, "name", None) or ""
+                    if nm != self.battletag and \
+                            nm.split("#")[0] != self.battletag.split("#")[0]:
+                        opp = key          # 包主可证明非我方 → 即对面
+                if opp is not None:
+                    # 总数 = 牌库现存 + 已发手牌 − 硬币(硬币凭空创建不入牌库;
+                    # 开手发牌在 offer 包之前已落, 后手判定走 FIRST_PLAYER,
+                    # CREATE_GAME 触发内先于发牌写入 —— 语料 95 局逐局核算)
+                    pe = self._player_entity(opp)
+                    first = pe is None or bool(pe.tags.get(GameTag.FIRST_PLAYER))
+                    total = (self.deck_count(opp) + len(self.hand(opp))
+                             - (0 if first else 1))
+                    if total > 0:      # 牌库实体缺失(切片/截断)→ 不落负数假数, 留待重试
+                        self.opp_deck_total = total
+                        # 活账基线回填(2026-11-29 战士局实证: 霍格开局复制在
+                        # 捕获之后落库, 一次性总数从此失真) —— 总数改活账:
+                        # 总数 = 剩余 + 已离库未回; 捕获时已离库 = 总数-现存
+                        # (= 非硬币手牌数, 开局发牌离库), 并把现有手牌标离库,
+                        # 使换牌回库不虚抬总数(见 _on_zone_change)。
+                        self.opp_deck_exited = total - self.deck_count(opp)
+                        self._opp_deck_out = set()
+                        for he in self.hand(opp):
+                            hcid = self.cid_of(he.id)
+                            if hcid and not is_coin(hcid):
+                                self._opp_deck_out.add(he.id)
+                        just_total = total
             names = []
             for eid in p.choices or []:
                 cid = self.cid_of(eid)
@@ -970,11 +1031,14 @@ class GameStore:
                 names.append(nm or "?")
             if all(n == "?" for n in names):
                 names = [f"第{i}张" for i in range(1, len(names) + 1)]
-            self._emit_event({"kind": "mulligan_offer", "actor": key,
-                              "msg": f"起手可留: {'、'.join(names)}",
-                              "offered": [c for c in
-                                          (self.cid_of(e) for e in p.choices or [])
-                                          if c]})
+            evt = {"kind": "mulligan_offer", "actor": key,
+                   "msg": f"起手可留: {'、'.join(names)}",
+                   "offered": [c for c in
+                               (self.cid_of(e) for e in p.choices or [])
+                               if c]}
+            if just_total:
+                evt["opp_deck_total"] = just_total
+            self._emit_event(evt)
         elif ctype == ChoiceType.GENERAL:
             src = getattr(p, "source", None)
             pid = getattr(getattr(p, "entity", None), "player_id", None)

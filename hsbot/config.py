@@ -54,8 +54,10 @@ DEFAULTS = {
                                 # 见 docs/PLAY_ADVICE.md §6; planner 缺席/未解析
                                 # 时诚实降级, 不影响既有两行)
     "play_ai": True,            # 出牌建议(T2: 世界节点×价值模型排序, 同款模式:
-                                # 语料<300 局自动静默; false=整条环静默, 见
-                                # docs/PLAY_ADVICE.md §1-T2)
+                                # 每流派双门开口(决策点行数≥100 且时序留出
+                                # AUC≥0.60, consts.PLAY_ROW_MIN/PLAY_AUC_GATE;
+                                # <300 局仅降级措辞, 见 docs/PLAY_ADVICE.md
+                                # §1-T2 立法变更); false=整条环静默)
     # 训练语料
     "training_dir": "data/training",
     "auto_training": True,      # 每局结束自动导出训练样本

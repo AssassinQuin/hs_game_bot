@@ -1,5 +1,6 @@
 """悬浮窗冒烟: 全形态消息刷新不炸; 单条坏消息不杀死 120ms 刷新链(2026-09-13)。
-行分类(人物/事件 → 颜色)与窗口几何记忆。"""
+2026-11-29 四点定版: 底部日志展示区已移除(③) —— 渲染面=面板, 控制台/会话
+文件不受影响; 窗口几何记忆不变。"""
 import queue
 
 import pytest
@@ -22,14 +23,14 @@ def _run_with_auto_close(monkeypatch, q, after_ms=360, data_dir="."):
     # 360ms = 3 个 120ms 刷新周期(消息 run() 前已全部入队, 首 poll 即清空)
     """mainloop 注入定时 destroy: 刷新链若断, 定时器仍会收窗, 测试不悬挂。
     窗口一律 withdraw + 不置顶 —— 测试不显示 UI(2026-09-13 用户要求),
-    刷新链(insert/after/坏消息隔离)逻辑照常被覆盖。"""
+    刷新链(after/坏消息隔离)逻辑照常被覆盖。"""
     from hsbot.config import Config
     from hsbot.overlay import OverlayWindow
 
     cfg = Config.load({"overlay_enabled": True, "overlay_topmost": False,
                        "data_dir": data_dir})
     orig = tk.Tk.mainloop
-    holder: dict = {}          # 销毁前抓取已渲染文本(mainloop 退出后 Tk 命令失效)
+    holder: dict = {}      # 销毁前抓取面板终态(mainloop 退出后 Tk 命令失效)
 
     def mainloop_with_close(self, n=0):
         self.withdraw()
@@ -37,7 +38,16 @@ def _run_with_auto_close(monkeypatch, q, after_ms=360, data_dir="."):
         def _close():
             win = holder.get("win")
             if win is not None:
-                holder["body"] = win._txt.get("1.0", "end")
+                holder["top"] = ({} if win._panel._top.winfo_manager() == ""
+                                 else {**{k: win._panel._cells[k][2].cget("text")
+                                          for k in win._panel._cells
+                                          if win._panel._cells[k][0].winfo_manager() == "grid"},
+                                       **({"left": win._panel._left.cget("text")}
+                                          if win._panel._left.winfo_manager() == "grid"
+                                          else {})})
+                holder["tabs"] = [l.cget("text")
+                                  for l in win._sidebar._tab_labels]
+                holder["style_title"] = win._sidebar._style_title.cget("text")
             self.destroy()
 
         self.after(after_ms, _close)
@@ -53,15 +63,15 @@ def _run_with_auto_close(monkeypatch, q, after_ms=360, data_dir="."):
             win = OverlayWindow(cfg, q)
             holder["win"] = win
             win.run()
-            return win, holder.get("body", "")
+            return win, holder
         except tk.TclError as exc:
             last = exc
     raise last
 
 
 def test_overlay_smoke_all_message_kinds(ensure_display, monkeypatch, tmp_path):
-    """全形态消息刷新不炸; 局终(game_end)清空日志流水(2026-09-14 三区布局
-    定版): game_end 行本身保留, 其后的行(下一局内容)照常渲染。"""
+    """全形态消息刷新不炸; 渲染面=面板: stat → 顶部第一行,
+    matchup_advice → 疑似卡组 tab(2026-11-29 四点定版)。"""
     q = queue.Queue()
     q.put(("game_end", "──── 对局结束 ──── Player1=WON / Player2=LOST"))
     for kind, text in [("notice", "监控会话: Hearthstone_x │ 卡组=奇迹德"),
@@ -69,28 +79,36 @@ def test_overlay_smoke_all_message_kinds(ensure_display, monkeypatch, tmp_path):
                        ("snapshot", "── T1 第1局(回合结束) 我:水晶1/1 ──"),
                        ("error", "! 监控线程已退出, 请重启 hsbot")]:
         q.put((kind, text))
-    # 新形态: KIND_STAT 带机读字段(4 元组) → 上区走分格面板
-    q.put(("stat", "敌 40(40血+0甲) │ 斩杀 14(场0+线0) │ 法强 0\n"
+    # 新形态: KIND_STAT 带机读字段(4 元组) → 上区走面板
+    q.put(("stat", "敌 40(40血+0甲) │ 斩杀 14(手0+库14+场0) │ 法强 0\n"
                    "回费 +10(手2+库8) │ 费 组45/库33/手12 │ 减2(生命缚誓者的礼物)",
            "stat",
            {"enemy_total": 40, "enemy_hp": 40, "enemy_armor": 0,
+            "opp_deck_total": 40, "opp_deck_left": 37,
             "lethal": 14, "lethal_hand": 0, "lethal_deck": 14,
-            "lethal_board": 0, "can_kill": False, "lethal_est": False,
-            "spellpower": 0,
+            "lethal_board": 0, "can_kill": False, "spellpower": 0,
             "ramp": 10, "ramp_hand": 2, "ramp_deck": 8,
             "cost_list": 45, "cost_deck": 33, "cost_hand": 12,
             "discount": {"cards": 1, "total": 2,
                          "sources": ["生命缚誓者的礼物"]}}))
-    _, body = _run_with_auto_close(monkeypatch, q, data_dir=str(tmp_path))
+    # 侧栏形态: kind='matchup_advice' 带契约载荷(2026-11-29 T-3 消费契约)
+    q.put(("matchup_advice", "疑似卡组: 奇迹德 90%", "",
+           {"candidates": [{"archetype": "奇迹德", "similarity": 0.9,
+                            "deck_code": "AAEC", "decklist": [], "seen_ids": []}],
+            "opponent_class": "DRUID", "inflated_hint": False,
+            "advice_lines": ["优先留解场"]}))
+    _, h = _run_with_auto_close(monkeypatch, q, data_dir=str(tmp_path))
     assert q.empty(), "消息队列应被消费完"
-    for text in ("起手可留", "对局结束", "监控线程已退出"):
-        assert text in body, f"未渲染: {text}"
+    assert h["top"] == {"hp": "40", "armor": "+0", "deck": "40",
+                        "left": "剩 37"}
+    assert h["tabs"] == ["奇迹德 90%", "", ""]   # 仅1候选: 空槽位文本清空
+    assert h["style_title"] == "流派推荐 ▾"
 
 
-def test_stat_panel_fields_and_kill_color(ensure_display):
-    """上区六格面板: 机读字段驱动数值/细节三层字级; 可斩转亮橙(lethal 色);
-    法力格缺数据默认 1(2026-09-14 三区布局定版);
-    无机读字段的旧形态走原文兜底行。"""
+def test_stat_panel_extra_fields_ignored(ensure_display):
+    """上区面板(2026-11-29 用户追加令: 五格整体下线): stat 携带 lethal/
+    mana/ramp/cost/discount 等旧键被忽略不崩, 只出首行+注记; 首行常驻
+    占位; 无机读字段的旧形态走原文兜底行(set_raw)。"""
     root = tk.Tk()
     root.withdraw()                    # 测试不显示 UI
     try:
@@ -98,35 +116,19 @@ def test_stat_panel_fields_and_kill_color(ensure_display):
         p = _StatPanel(tk, root, dict(_DEFAULT_COLORS), 10)
         base = {"enemy_total": 40, "enemy_hp": 40, "enemy_armor": 0,
                 "lethal": 14, "lethal_hand": 0, "lethal_deck": 14,
-                "lethal_board": 0, "can_kill": False, "lethal_est": False,
-                "spellpower": 0,
+                "lethal_board": 0, "can_kill": True, "spellpower": 0,
                 "ramp": 10, "ramp_hand": 2, "ramp_deck": 8,
                 "cost_list": 45, "cost_deck": 33, "cost_hand": 12,
                 "discount": {"cards": 1, "total": 2,
                              "sources": ["生命缚誓者的礼物"]}}
         p.update(base)
-        assert p.cells["enemy"][0].cget("text") == "40"
-        assert p.cells["enemy"][1].cget("text") == "40血+0甲"
-        assert p.cells["lethal"][0].cget("text") == "14"
-        assert p.cells["lethal"][1].cget("text") == "场0+线0 · 潜力库14 · 法强0"
-        assert p.cells["mana"][0].cget("text") == "1"      # 缺数据: 默认 1
-        assert p.cells["ramp"][0].cget("text") == "+10"
-        assert p.cells["ramp"][1].cget("text") == "库8+手2"
-        assert p.cells["cost"][0].cget("text") == "12"
-        assert p.cells["cost"][1].cget("text") == "组45 库33"
-        assert p.cells["discount"][0].cget("text") == "−2"
-        assert p.cells["discount"][1].cget("text") == "生命缚誓者的礼物"
-        p.update({**base, "can_kill": True})
-        assert p.cells["lethal"][0].cget("foreground") == _DEFAULT_COLORS["lethal"]
-        assert p.cells["lethal"][1].cget("text") == "可斩 场0+线0 · 潜力库14 · 法强0"
-        p.update({**base, "mana": 5, "mana_res": 10})
-        assert p.cells["mana"][0].cget("text") == "5"
-        assert p.cells["mana"][1].cget("text") == "水晶5/10"
-        p.update({**base, "lethal_deck": None, "cost_list": None})
-        assert "库?" in p.cells["lethal"][1].cget("text")
-        p.update({**base, "discount": {"cards": 0, "total": 0, "sources": []}})
-        assert p.cells["discount"][0].cget("text") == "0"
-        assert p.cells["discount"][1].cget("text") == "—"
+        assert not hasattr(p, "cells")             # 五格已下线
+        assert p._cells["hp"][2].cget("text") == "40"
+        assert p._cells["armor"][2].cget("text") == "+0"
+        assert p._cells["deck"][0].winfo_manager() == ""   # 无牌库字段: 隐藏
+        p.update({**base, "opp_deck_total": 40, "opp_deck_left": 37})
+        assert p._cells["deck"][2].cget("text") == "40"
+        assert p._left.cget("text") == "剩 37"
         p.set_raw("兜底文本行")
         assert p._raw.cget("text") == "兜底文本行"
     finally:
@@ -134,30 +136,22 @@ def test_stat_panel_fields_and_kill_color(ensure_display):
 
 
 def test_overlay_survives_bad_message(ensure_display, monkeypatch, tmp_path):
-    """坏消息(None 文本)曾会让 after 刷新链断掉 → 悬浮窗永久冻结。"""
+    """坏消息(None 文本)曾会让 after 刷新链断掉 → 悬浮窗永久冻结。
+    日志面已移除(③): 刷新链存活以"坏消息之后的 stat 面板已刷新"验证。"""
     q = queue.Queue()
     q.put(("chain", "[T1·我] 正常行"))
-    q.put((None, None))                        # 坏形态: insert 时 TypeError
-    q.put(("chain", "[T1·我] 坏消息之后的正常行"))
-    _, body = _run_with_auto_close(monkeypatch, q, data_dir=str(tmp_path))
-    # 坏消息只丢自己: 之后的正常行必须已渲染(否则刷新链断了 → 冻结)
-    assert "坏消息之后的正常行" in body
+    q.put((None, None))                        # 坏形态: 分发时 TypeError
+    q.put(("stat", "敌 40 │ 斩杀 14", "stat",
+           {"enemy_total": 40, "enemy_hp": 40, "enemy_armor": 0,
+            "lethal": 14, "lethal_hand": 0, "lethal_deck": 14,
+            "lethal_board": 0, "can_kill": False, "spellpower": 0,
+            "ramp": 10, "ramp_hand": 2, "ramp_deck": 8,
+            "cost_list": 45, "cost_deck": 33, "cost_hand": 12,
+            "discount": {"cards": 1, "total": 2, "sources": []}}))
+    _, h = _run_with_auto_close(monkeypatch, q, data_dir=str(tmp_path))
+    # 坏消息只丢自己: 之后的 stat 必须已渲染(否则刷新链断了 → 冻结)
+    assert h["top"] == {"hp": "40", "armor": "+0"}
     assert q.empty()
-
-
-def test_overlay_classify_lines():
-    """行分类 → 颜色标签: 人物(我/对面/未知)+事件类型。"""
-    from hsbot.overlay import OverlayWindow
-    C = OverlayWindow._classify
-    assert C("chain", "[T1·我] 抽到 月火术") == "my"
-    assert C("chain", "[T2·对面] 打出 洛欧塞布 (5费)") == "opp"
-    assert C("chain", "[T9·?] 攻击 X → Y") == "unknown"
-    assert C("snapshot", "── T1 第1局(回合结束) ...") == "snapshot"
-    assert C("game_end", "──── 对局结束 ──── a=LOST") == "game_end"
-    assert C("notice", "──── 第1局 · 我的第1回合开始 (T1) ────") == "header"
-    assert C("notice", "── 新对局 #1 ── 所选卡组: 奇迹德") == "notice"
-    assert C("notice", "! 监控线程已退出") == "error"
-    assert C("stat", "敌 30 │ 斩杀 0") == "stat"
 
 
 def test_overlay_geometry_persisted(tmp_path, monkeypatch):

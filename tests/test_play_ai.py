@@ -213,17 +213,22 @@ class _StubModel:
 
 
 def _mk_play_model(tmp_path, n_games=300, model=None, version="v001",
-                   deck="奇迹德"):
+                   deck="奇迹德", meta=None):
     """直接落一版最小出牌模型产物(不经训练器): value.pkl + value_meta.json +
-    LATEST.json —— 与 trainer 产物形态同构。"""
+    LATEST.json —— 与 trainer 产物形态同构。缺省 meta = 奇迹德实测双门数据
+    (411 行/0.749, 2026-11-28 立法后双门达标 → 老测试默认开口); n_games 仅是
+    "完整可信"措辞档字段; meta 显式传入时 n_games 忽略(精确构造)。"""
     from hsbot.play_ai import models_root_for
     root = models_root_for(tmp_path, deck)
     vdir = root / version
     vdir.mkdir(parents=True, exist_ok=True)
     (vdir / "value.pkl").write_bytes(pickle.dumps(
         {"model": model or _StubModel(), "names": []}))
-    (vdir / "value_meta.json").write_text(
-        json.dumps({"n_games": n_games}), encoding="utf-8")
+    if meta is None:
+        meta = {"n_rows": 411, "test_auc": 0.749}       # 奇迹德实测(双门达标)
+        if n_games is not None:
+            meta["n_games"] = n_games
+    (vdir / "value_meta.json").write_text(json.dumps(meta), encoding="utf-8")
     (root / "LATEST.json").write_text(json.dumps({"version": version}),
                                       encoding="utf-8")
     return root
@@ -252,21 +257,72 @@ def test_advise_ranks_candidates_by_model(tmp_path):
     assert cs[1]["names"] == ["月火术"] and cs[1]["cost"] == 1
 
 
-def test_gate_corpus_below_300_stays_silent(tmp_path):
-    """开口门槛: 语料 <300 局不出排序(83 局 = 当前 data/training 实际局数,
-    实跑即静默); 达线自动开口, 无需配置。"""
+def test_gate_dual_per_deck_four_real_cases(tmp_path):
+    """开口门槛(2026-11-28 立法, docs/PLAY_ADVICE.md §1-T2): 每流派双门 =
+    决策点行数 ≥100 且 时序留出 AUC ≥0.60(常量 consts.PLAY_ROW_MIN/
+    PLAY_AUC_GATE)。四流派实测例: 奇迹德(411/0.749)与 boarlock(155/0.607
+    压线)开口; 40-戴欧斯德(102/0.392)与铺场瞎(28 行, 留出仅 4 行单类 →
+    无 AUC)静默。局数(n_games)不参与开口 —— boarlock 仅 28 局仍开口。"""
+    from hsbot.play_ai import PLAY_AUC_GATE, PLAY_ROW_MIN, PlayAdvisor
+
+    assert (PLAY_ROW_MIN, PLAY_AUC_GATE) == (100, 0.60)
+    st, a = _scene(tmp_path)
+    cases = [("奇迹德", 411, 0.749, True),
+             ("boarlock", 155, 0.607, True),
+             ("40-戴欧斯德", 102, 0.392, False),
+             ("铺场瞎", 28, None, False)]
+    for deck, rows, auc, want in cases:
+        meta = {"n_rows": rows}
+        if auc is not None:
+            meta["test_auc"] = auc
+        root = _mk_play_model(tmp_path, deck=deck, meta=meta, version="v001")
+        got = PlayAdvisor(root, a.carddb).advise(st, a) is not None
+        assert got is want, f"{deck}: {meta} → 开口={got}"
+
+
+def test_gate_missing_fields_and_boundaries_stays_silent(tmp_path):
+    """meta 缺任一门字段(旧产物向后兼容)/null/差一门 → 不开口: 诚实静默。"""
     from hsbot.play_ai import PlayAdvisor
 
     st, a = _scene(tmp_path)
-    root = _mk_play_model(tmp_path, n_games=83)
-    assert PlayAdvisor(root, a.carddb).advise(st, a) is None
-    root = _mk_play_model(tmp_path, n_games=299, version="v002")
-    assert PlayAdvisor(root, a.carddb).advise(st, a) is None
-    root = _mk_play_model(tmp_path, n_games=300, version="v003")
+    bad_metas = [
+        {},                                     # 全缺(旧形态)
+        {"n_rows": 411},                        # 缺 AUC
+        {"test_auc": 0.749},                    # 缺行数
+        {"n_rows": 411, "test_auc": None},      # AUC 无法评估(铺场瞎形态)
+        {"n_rows": 99, "test_auc": 0.749},      # 行数差一门
+        {"n_rows": 411, "test_auc": 0.599},     # AUC 差一门(门=0.60)
+    ]
+    for i, meta in enumerate(bad_metas):
+        root = _mk_play_model(tmp_path, meta=meta, version=f"v{i:03d}")
+        assert PlayAdvisor(root, a.carddb).advise(st, a) is None, meta
+    # 两门恰在压线上(>=): 100 行 + 0.60 AUC → 开口
+    root = _mk_play_model(tmp_path, version="v900",
+                          meta={"n_rows": 100, "test_auc": 0.60})
     assert PlayAdvisor(root, a.carddb).advise(st, a) is not None
-    # 产物缺 n_games 键(旧形态) → 按 0 计, 诚实静默
-    root = _mk_play_model(tmp_path, n_games=None, version="v004")
-    assert PlayAdvisor(root, a.carddb).advise(st, a) is None
+
+
+def test_advise_limited_tier_field(tmp_path):
+    """limited 机读字段(措辞降级走机读事实, 结论词归 render): 流派局数
+    <300 → limited=true; ≥300 → false; 缺 n_games → true(未知局数不可称
+    完整可信)。门槛只看双门, 与局数无关。"""
+    from hsbot.play_ai import PlayAdvisor
+
+    st, a = _scene(tmp_path)
+    root = _mk_play_model(tmp_path, deck="boarlock",
+                          meta={"n_rows": 155, "test_auc": 0.607,
+                                "n_games": 28})
+    r = PlayAdvisor(root, a.carddb).advise(st, a)
+    assert r is not None and r["n_games"] == 28 and r["limited"] is True
+    root = _mk_play_model(tmp_path, version="v002",
+                          meta={"n_rows": 411, "test_auc": 0.749,
+                                "n_games": 300})
+    r = PlayAdvisor(root, a.carddb).advise(st, a)
+    assert r["limited"] is False
+    root = _mk_play_model(tmp_path, version="v003", n_games=None,
+                          meta={"n_rows": 411, "test_auc": 0.749})
+    r = PlayAdvisor(root, a.carddb).advise(st, a)
+    assert r["n_games"] == 0 and r["limited"] is True
 
 
 def test_advise_degrades_silently_without_model_or_on_bad_artifact(tmp_path):
@@ -294,17 +350,19 @@ def test_advise_silent_when_not_my_turn(tmp_path):
 
 def test_read_latest_hot_reload_on_mtime(tmp_path):
     """mtime 热更新: 训练器产出新版本后无需重启自动切换(打分与门槛元数据
-    同走一套刷新); LATEST 指回达标版本即重新开口。"""
+    同走一套刷新); LATEST 指回双门达标版本即重新开口。"""
     from hsbot.play_ai import PlayAdvisor
 
     st, a = _scene(tmp_path)
-    root = _mk_play_model(tmp_path, n_games=300, version="v001")
+    root = _mk_play_model(tmp_path, version="v001")
     adv = PlayAdvisor(root, a.carddb)
     assert adv.advise(st, a)["version"] == "v001"
-    _mk_play_model(tmp_path, n_games=83, version="v002")
+    _mk_play_model(tmp_path, version="v002",
+                   meta={"n_rows": 102, "test_auc": 0.392, "n_games": 18})
     os.utime(root / "LATEST.json", None)
-    assert adv.advise(st, a) is None                 # 新版未达门槛: 静默
-    _mk_play_model(tmp_path, n_games=300, version="v003")
+    assert adv.advise(st, a) is None                 # 新版双门未达(AUC): 静默
+    _mk_play_model(tmp_path, version="v003",
+                   meta={"n_rows": 411, "test_auc": 0.749, "n_games": 94})
     os.utime(root / "LATEST.json", None)
     r = adv.advise(st, a)
     assert r["version"] == "v003" and r["candidates"]
@@ -435,6 +493,24 @@ def test_play_offer_rows_for_overlay():
     assert len(play_offer_rows(bare)) == 1
     assert play_offer_rows(None) == []
     assert play_offer_rows({"kind": "play_offer", "candidates": []}) == []
+
+
+def test_play_offer_rows_limited_tier_wording():
+    """limited=true → 证据行追加措辞降级标注(结论词归 render, 档位数字与
+    consts.PLAY_FULL_GAMES 同源); limited=false/缺键 → 与旧措辞逐字节一致
+    (零变化钉子); 主行措辞不受 limited 影响(双门已保证质量, 披露走证据行)。"""
+    from hsbot.consts import PLAY_FULL_GAMES
+    from hsbot.render import play_offer_rows
+
+    rows = play_offer_rows(dict(_ADV, n_games=28, version="v001",
+                                limited=True))
+    assert rows[0][0].startswith("推荐: 法强随从→月火术") and rows[0][1] == "advice"
+    assert rows[1] == (f"语料28局 · 依据 价值模型 v001 · 未满{PLAY_FULL_GAMES}"
+                       "局仅供参考", "dim")
+    # limited=false / 缺键: 原措辞逐字节不变
+    assert play_offer_rows(_ADV)[1] == ("语料312局 · 依据 价值模型 v003", "dim")
+    assert play_offer_rows(dict(_ADV, limited=False))[1] == \
+        ("语料312局 · 依据 价值模型 v003", "dim")
 
 
 def test_play_offer_rows_negative_delta_wording():

@@ -150,3 +150,28 @@ def mk_heroes(st) -> None:
                      ZONE=Zone.PLAY.value, CONTROLLER=1, HEALTH=30))
     st.apply(mk_full(5, "HERO_02a", CARDTYPE=CardType.HERO.value,
                      ZONE=Zone.PLAY.value, CONTROLLER=2, HEALTH=30))
+
+
+# ================= 执行层安全网:测试零注入、零副作用 =================
+# 在 conftest 导入时(早于任何测试模块被 import)就替换掉真实系统调用:
+# ① send_mouse —— 测试进程里出现任何真实注入都直接失败;
+# ② enable_dpi_awareness —— 测试进程里置位 DPI 感知会改变本进程的坐标系,干扰后面的用例
+# (docs/superpowers/specs/2026-11-27-autoplay-executor-design.md §6.6)。
+# 是否真的装上了由 tests/test_executor_win.py 自检(结构性断言,不发任何东西)。
+
+
+def _forbidden_send_mouse(self, nx, ny, flags):
+    raise AssertionError("测试禁止真实鼠标注入(用 NullBackend / FakeApi)")
+
+
+def _forbidden_enable_dpi(self):
+    raise AssertionError("测试禁止置位进程 DPI 感知(会改变本进程的坐标系)")
+
+
+try:
+    from hsbot.executor import win as _executor_win
+except ModuleNotFoundError:  # 只放行"执行层尚未建包";其他导入错误照常抛出
+    _executor_win = None
+else:
+    _executor_win.WinApi.send_mouse = _forbidden_send_mouse
+    _executor_win.WinApi.enable_dpi_awareness = _forbidden_enable_dpi

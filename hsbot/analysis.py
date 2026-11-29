@@ -19,6 +19,7 @@ from hearthstone.enums import GameTag
 
 from .carddb import CardDB
 from .consts import SPELLPOWER_TYPES
+from . import deckmatch
 from .effects import (CostDown, Damage, Draw, EffectCache, Heal, Mechanic,
                       ManaGain, SpellPower, Unknown)
 from .mulligan_ai import UNKNOWN, hero_class, is_coin
@@ -35,6 +36,7 @@ class EffectAnalyzer:
         self.cache = cache or EffectCache()   # 无路径 = 仅内存增量
         self.mulligan = mulligan              # 留牌建议器(MulliganAdvisor), 可选
         self.play = play                      # 出牌建议器(PlayAdvisor), 可选
+        self._matchup_cache: Optional[tuple] = None   # (候选库路径, 画像卡目录, 双签名, (候选库, 画像卡))
 
     # ---------- IR 访问 ----------
     def _compiled(self, card_id: str | None):
@@ -171,6 +173,22 @@ class EffectAnalyzer:
         guess = f"{cid}{'ab'[sub]}" if cid and sub in (0, 1) else None
         return guess if guess and self.carddb.raw(guess) else None
 
+    # ---------- 流派候选库双源(T-2 军师对战提示的识别原料) ----------
+    def matchup_state(self, candidates_file, archetype_dir) -> tuple:
+        """(候选库, 画像卡) 双源装载(实例级缓存, 双签名失效): enrich 每批尾
+        都要查, 不能每次重读 yaml —— 坏条的装载 WARNING 会随批尾刷屏; 任一
+        签名变化自动重载, 人工编辑候选库/画像卡无需重启。
+        双源决策在 deckmatch.resolve_candidates: candidates.yaml 存在且整体
+        格式合法 → 以文件为准, 否则回退画像卡目录(画像卡恒为建议文本源)。"""
+        cf, ad = str(candidates_file or ""), str(archetype_dir or "")
+        sig = (deckmatch.file_signature(cf), deckmatch.dir_signature(ad))
+        c = self._matchup_cache
+        if c is not None and c[0] == cf and c[1] == ad and c[2] == sig:
+            return c[3]
+        state = deckmatch.resolve_candidates(cf, ad, self.carddb)
+        self._matchup_cache = (cf, ad, sig, state)
+        return state
+
     # ---------- 事件实时富化 ----------
     def enrich(self, evt: dict, store, live: bool = True) -> dict:
         """按事件类型补充派生字段(不改 store 状态, 不改 store 的事件事实)。
@@ -208,6 +226,25 @@ class EffectAnalyzer:
                 advice = self.play.advise(store, self)
                 if advice:
                     evt = {**evt, "advice": advice}
+        elif kind == "matchup_advice":
+            # 军师对战提示(T-2 责任链的分析环): 对手流派识别与建议事实由
+            # deckmatch 纯函数给出(candidates.yaml 双源候选/已见牌×候选卡表
+            # 相似度 top-3/霍格膨胀标注), 本层只编排不实现流派逻辑; 无对手/
+            # 职业未解析 → 事件原样通过(渲染层按 payload 空判弃)。
+            # 2026-11-29 契约: 职业进 payload(opponent_class 键), 不再挂事件顶层。
+            if store is not None:
+                opp_class = deckmatch.opponent_class(store, self.carddb)
+                payload = deckmatch.matchup_payload(
+                    store, evt.get("my_archetype") or "", self.carddb,
+                    evt.get("archetype_dir") or "",
+                    candidates_file=evt.get("candidates_file") or "",
+                    opp_class=opp_class,
+                    resolved=self.matchup_state(
+                        evt.get("candidates_file") or "",
+                        evt.get("archetype_dir") or "")) \
+                    if opp_class else None
+                if payload is not None:
+                    evt = {**evt, "data": payload}
         elif kind == "cost":
             eid = evt.get("eid")
             via = store.enchantments_on(eid) if eid is not None else []

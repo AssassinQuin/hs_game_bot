@@ -1,0 +1,55 @@
+# 流派画像卡 v0.1 (2026-11-28 初稿, 待审校)
+# 来源: 教学调研(NGA/17173/营地, 2026-11 环境 37.0.2) + 本机语料实测(24 局)
+name: 40-戴欧斯德
+name_en: Chrono-Lord Deios 40 Druid (OTK)
+class: DRUID
+format: wild
+size: 40                # 雷纳索尔王子: 40卡+40血
+deck_code: AAEBAfHGBxBA6QHsFeC7AqDNAvX8AtqdA5XNA4mLBJfvBOKkBf3EBdv6Ba7ABtuXB5mxBwxf5AiP9gKM+wLougOK4AOvgASuwASaoAaJoQaqrwfZxAcAAQPFBP3EBf3rAv3EBZ/0Bv3EBQAA   # 2026-11-29 第1轮修复: 补全截断码(原130字符尾 BP3EBf3rAv 解码 "Incorrect padding" 整卡跳过, 与 candidates.yaml 同源条目补齐为完整144字符)
+updated: 2026-11-28
+
+archetype:
+  type: otk             # 40 卡跳费 OTK
+  engine: "香甜的灵力瓜(4费)一次抽齐 4/6/8/10 费随从 → 跳费到 10 费上下偷费启动"
+  win_condition: "艾维娜(随从1费)→遗忘之王库恩(复原水晶)→时空领主戴欧斯(战吼×2)→耶比托·乔巴斯→ETC战吼发现×2 → 同时取出两张红龙: 阿莱克丝塔萨把敌方英雄血置15 + 生命的缚誓者打8×2=16 → 任何血线斩杀; 对控制备选线=托瓦格尔国王换家(配合自然平衡塞爆对手手牌)"
+  key_cards:
+    - {card: 时空领主戴欧斯, id: TIME_064, role: 翻倍核心, note: "「戴欧斯」即此卡名, 2025-11《穿越时间流》; 战吼/亡语/英雄技能/回合结束效果×2"}
+    - {card: 香甜的灵力瓜, role: 组件检索}
+    - {card: 艾维娜, role: 偷费}
+    - {card: 遗忘之王库恩, role: 复原水晶, note: "不带泰坦原因: 泰坦召唤5/5嘲讽占格, 王库恩省格"}
+    - {card: 乐队经理精英牛头人酋长, role: 乐队取牌, note: "乐队(调研比对): 阿莱克丝塔萨/生命的缚誓者阿莱克丝塔萨/托瓦格尔国王"}
+    - {card: 根心之石, role: 过牌+叠甲}
+    - {card: 传播瘟疫, role: 对快攻苟活}
+  mechanics_notes:
+    - "对手有护甲/场面卡格时: 自然平衡解己方随从腾格, 弗洛普复制红龙补伤害"
+
+curve: {0: 2, 1: 6, 2: 9, 3: 7, 4: 7, 5: 3, 6: 2, 7: 1, 8: 1, 9: 1, 10: 1}   # 本机 decklist 统计
+
+mulligan:
+  always_keep: [波涛形塑, 野性成长, 鼓舞, 香甜的灵力瓜, 过度生长]   # 17173 06-06 血誓德/戴欧斯德家族共识
+  vs_aggressive: "通用留牌 + 保苟活牌: 传播瘟疫/横扫, 根心之石/困倦的岛民优先于 combo 组件(先活到启动回合)"
+  vs_slow_otk: "全力找灵力瓜和启动组件, 有瓜时优先进化组件防卡手; OTK 内战=马速对局, 起手节奏比血线重要"
+  vs_control: "艾维娜+库恩可晚一回合启动留费应对解场; 换家计划不需起手预留(托瓦格尔国王在乐队随时取)"
+  # 分职业留牌表: 调研未查到(见 sources 附注), 仅有家族级共识
+
+matchups:   # local=本机实测 | web=营地 2026-11-12 报告(37.0.2)
+  WARLOCK:  {local: {n: 2, win: 0.0},   web: "对恩佐斯猪术 59.4%(热度13.7% 的当前T1)", why: "猪术启动慢, 本套10费左右OTK, 比谁先到启动回合; 本机样本仅2局不足判"}
+  WARRIOR:  {local: {n: 3, win: 0.33},  play: "对海盗战靠40血容错+传播瘟疫硬撑"}
+  PRIEST:   {local: {n: 6, win: 0.67}}
+  PALADIN:  {local: {n: 2, win: 1.0}}
+  MAGE:     {local: {n: 1, win: 0.0},   play: "双红龙被冰箱拦时走托瓦格尔换家备选线"}
+  threats: [洛欧塞布, 锋鳞, 脏鼠, 吃手手, 塞格子类]   # OTK 启动需格子, 被监禁/鳄鱼类卡格会卡启动; 低热度(1.7%)本身是保护
+
+stats_local:
+  games: 24
+  win_rate: 0.56          # 10胜8负
+  avg_turns: 12.9
+  meta_context: "营地 2026-11-12: 热度1.7%, 胜率54.1%, 全分段最均衡德鲁伊(钻4-1 57.3%/传说52.7%); 抓 T1 恩佐斯猪术的专用武器"
+
+sources_web:
+  - "NGA 狂野天梯高分卡组(2026-08-22, 含40戴欧斯德代码/战绩): https://bbs.nga.cn/read.php?tid=47422372"
+  - "NGA 狂野天梯高分卡组(2026-09-26): https://ngabbs.com/read.php?tid=47628753"
+  - "一篇文带你了解狂野骚套路(17173 2026-06-06, 血誓德家族全解+留牌): http://news.17173.com/content/06062026/135636713.shtml"
+  - "一家独大|狂野环境报告(营地 2026-11-12): https://www.iyingdi.com/tz/post/5813276"
+  - "时空领主戴欧斯预览(清风炉石酒馆, 知乎 2025-10-02): https://zhuanlan.zhihu.com/p/1957086177724182923"
+code_match: "本机卡组与 NGA 08-22/09-26 帖为同一骨架(16单张+12双张), 英雄皮肤不同; 调研方从截断代码比对, 以本机 decklist 解码为准"

@@ -15,10 +15,9 @@ from typing import Callable
 from hearthstone.enums import GameTag
 
 from .carddb import CardDB
-from .consts import class_zh
+from .consts import PLAY_FULL_GAMES, class_zh
 from .knowledge import DeckKnowledge, Ledger
-from .store import (GameStore, atk, hp_total, is_generated, is_taunt,
-                    zone_pos)
+from .store import (GameStore, atk, hp_total, is_generated, is_taunt)
 
 # ================= 链路行: 注册制渲染器 =================
 
@@ -58,11 +57,13 @@ def chain_line(evt: dict, carddb: CardDB) -> str | None:
 
 @chain_renderer("mulligan_offer")
 def _render_mulligan_offer(evt: dict, carddb: CardDB) -> str:
-    """留牌建议(有 advice 富化)高亮行; 无建议 → 回退"起手可留"。"""
+    """留牌建议(有 advice 富化)高亮行; 无建议 → 回退"起手可留"。
+    对面牌库总数(游戏开始事实, CREATE_GAME 即知)挂捕获行尾;
+    未捕获/为 0 不出现 —— 诚实不编造。"""
     adv = evt.get("advice")
-    if not adv:
-        return evt.get("msg", "")
-    return mulligan_advice_text(adv)
+    base = mulligan_advice_text(adv) if adv else evt.get("msg", "")
+    total = evt.get("opp_deck_total")
+    return f"{base} │ 对面牌库{total}张" if total else base
 
 
 @chain_renderer("play_offer")
@@ -87,16 +88,44 @@ def play_offer_text(adv: dict) -> str:
 
 def play_offer_rows(adv: dict | None) -> list[tuple[str, str]]:
     """出牌建议事实 → 推荐区行[(文本, 色调)]: 主行(advice 色, 与链路行同源)
-    + 证据行(dim, 语料局数+模型版本 —— 开口门槛的诚实披露)。缺证据事实只出
-    主行; 无建议/无候选 → [](诚实: 绝不编造)。"""
+    + 证据行(dim, 语料局数+模型版本 —— 开口门槛的诚实披露)。证据行措辞降级
+    走机读事实: limited=true(流派局数未满 consts.PLAY_FULL_GAMES"完整可信"
+    档)→ 追加降级标注, 局数数字与常量同源; limited 缺/false → 与旧措辞逐字节
+    一致(零变化钉子)。缺证据事实只出主行; 无建议/无候选 → [](诚实: 绝不编造)。"""
     if not adv or not adv.get("candidates"):
         return []
     rows = [(play_offer_text(adv), "advice")]
     n = adv.get("n_games")
     if n:
-        rows.append((f"语料{n}局 · 依据 价值模型 {adv.get('version') or '?'}",
+        tier = f" · 未满{PLAY_FULL_GAMES}局仅供参考" if adv.get("limited") else ""
+        rows.append((f"语料{n}局 · 依据 价值模型 {adv.get('version') or '?'}{tier}",
                      "dim"))
     return rows
+
+
+@chain_renderer("matchup_advice")
+def _render_matchup_advice(evt: dict, carddb: CardDB) -> str | None:
+    """军师对战提示(T-2 责任链新环)链路行: 识别成功 → `<流派>: <策略>`
+    (2026-11-29 用户令: 不带"疑似"限定词, 流派身份由侧栏 tab 呈现);
+    未识别降级 → `vs<职业>: <策略>`(策略文本来自我方画像卡 matchups 节,
+    职业键 —— 画像卡 matchups 现状无流派键)。
+    边界(2026-11-29 契约): data 四键 {candidates, opponent_class,
+    inflated_hint, advice_lines}, 识别事实在 candidates[≤3](decklist/
+    seen_ids 是侧栏区2 原料), 本函数只措辞链路行。
+    裸行降级: 识别成立但无策略文本 → `<流派>`(只陈述识别事实, 不编造
+    建议) —— payload 是侧栏区2/3 原料, 此处判弃 None 会连带断供侧栏
+    (watcher._route 对 None 行不发 Msg), 故识别成立恒出行; 未识别且无
+    策略 → None 判弃(无事可说, 事实已入 rich_events 不硬编)。"""
+    data = evt.get("data") or {}
+    lines = data.get("advice_lines") or []
+    cands = data.get("candidates") or []
+    arch = cands[0].get("archetype") if cands else None
+    if arch:
+        return f"{arch}: {lines[0]}" if lines else arch
+    if not lines:
+        return None
+    cls = class_zh(data.get("opponent_class") or "")
+    return f"vs{cls}: {lines[0]}"
 
 
 def mulligan_advice_text(adv: dict) -> str:
@@ -134,7 +163,8 @@ _SCORER_ZH = {"v3_base": "基座", "v3": "蒸馏", "tabpfn": "TabPFN",
 def advice_rows(adv: dict | None) -> list[tuple[str, str]]:
     """留牌建议事实 → 推荐区行[(文本, 色调)](悬浮窗"推荐打法"区)。
     主行 = mulligan_advice_text(与链路行同源); 证据行 = 卡组胜率+依据+版本。
-    色调只有 advice(金)/dim(小字) 两种, 颜色映射归悬浮窗。无 adv → []。"""
+    色调只有 advice(金)/dim(小字) 两种, 颜色映射归悬浮窗。无 adv → []。
+    对面牌库总数不进推荐区(2026-09-17 用户拍板: 归上方信息区)。"""
     if not adv:
         return []
     rows = [(mulligan_advice_text(adv), "advice")]
@@ -321,17 +351,14 @@ def _render_spellpower(evt: dict, carddb: CardDB) -> str:
 
 def stat_fields(st: GameStore, *, knowledge, carddb: CardDB, analyzer,
                 plan: dict | None = None) -> dict | None:
-    """信息区机读字段(唯一事实来源): 敌血甲/可斩伤害/法强/回费/费用。
+    """信息区机读字段(唯一事实来源): 敌血甲/斩杀构成/法强/回费/费用。
     文本版(stat_text)与悬浮窗分格面板(overlay)都从它渲染, 不做平行计算。
-    伤害口径(2026-09-18 lethal-mana-feasible spec): plan 在场 → 法力可行链
-    plan.total(逐张付费含实时减费/已知抽/引擎抽; 场=plan.board_atk,
-    线=total−场), can_kill 复用 plan.lethal(planner 统一斩杀算式, 不重算);
-    plan 缺席(对手回合/开关关/无手牌)或退化(无 total)→ 理论粗估(手牌伤害+
-    牌库剩余伤害+场面总攻, 均按当前实际法强加成, 无法力约束) + lethal_est=True,
-    can_kill 恒 False(粗估不构成可斩依据)。
-    友方或对手未解析 → None(信息区保持原样)。
+    斩杀口径(2026-09-13 用户定版): 手牌伤害 + 牌库剩余伤害(台账期望组成,
+    均按当前实际法强加成: 法术/技能=(基础+法强)×段数, 其余按基础值×段数)
+    + 场面总攻
+    —— 理论上限粗估, 非出牌链搜索。友方或对手未解析 → None(信息区保持原样)。
     plan: 斩杀线机读事实(analysis.lethal_plan 产物, None=未算/开关关闭),
-    原样透传入 dict。"""
+    原样透传入 dict(零变化铁律: None 时不改变任何现有输出)。"""
     me, opp = st.friendly_key, st.opponent_key()
     if me is None or opp is None:
         return None
@@ -434,31 +461,16 @@ def stat_fields(st: GameStore, *, knowledge, carddb: CardDB, analyzer,
         for cid, n in knowledge.decklist.items():
             if carddb.cardtype(cid) == "SPELL":
                 list_cost += (carddb.cost(cid) or 0) * n
+    lethal = burst_hand + (burst_deck or 0) + burst_board
     hero = st.hero(opp)
     enemy = st.hero_total_hp(opp) if hero is not None else None
     mana = st.mana_now(me)               # 当前可用法力(法力格缺数据时 UI 默认 1)
-    # 伤害口径(2026-09-18 lethal-mana-feasible spec): plan 在场(我方回合+
-    # 开关开)→ 法力可行链接管, can_kill 复用 plan.lethal(避免双口径);
-    # plan 缺席/退化(无 total)→ 理论粗估原式 + lethal_est=True, can_kill
-    # 恒 False(宁漏勿错: 粗估无法力约束, 不报可斩; 退化 plan 带 lethal=True
-    # 时 can_kill 仍随 plan, 数字诚实降级为理论值)。
-    if plan is not None and plan.get("total") is not None:
-        burst_board = plan.get("board_atk", 0)
-        burst_hand = plan["total"] - burst_board
-        lethal = plan["total"]
-        can_kill = bool(plan["lethal"])
-        lethal_est = False
-    else:
-        lethal = burst_hand + (burst_deck or 0) + burst_board
-        can_kill = bool(plan.get("lethal")) if plan is not None else False
-        lethal_est = True
     return {
         "enemy_total": enemy, "enemy_hp": st.hero_hp(opp),
         "enemy_armor": st.hero_armor(opp),
         "lethal": lethal, "lethal_hand": burst_hand, "lethal_deck": burst_deck,
         "lethal_board": burst_board,
-        "can_kill": can_kill,
-        "lethal_est": lethal_est,
+        "can_kill": enemy is not None and lethal > 0 and lethal >= enemy,
         "spellpower": sp,
         "mana": mana, "mana_res": st.mana_fields(me)["res"],
         "ramp": ramp_hand + (ramp_deck or 0), "ramp_hand": ramp_hand,
@@ -466,6 +478,13 @@ def stat_fields(st: GameStore, *, knowledge, carddb: CardDB, analyzer,
         "cost_list": list_cost, "cost_deck": deck_cost, "cost_hand": cost_hand,
         "discount": {"cards": disc_cards, "total": disc_total,
                      "sources": disc_srcs},   # 归因失败诚实空表(修 6: 不再出 "?")
+        # 对面牌库总数(2026-11-29 活账: 剩余+已离库未回, 霍格复制自动抬
+        # 总数; 2026-09-17 起为发牌包捕获基线): 信息区承载(用户拍板: 不进
+        # 推荐区); None=未捕获(切片/截断), 输出层不出
+        "opp_deck_total": st.opp_deck_total_now(),
+        # 对面牌库实时剩余(2026-11-28 拍板: 总数+剩余都显示); 机读事实归
+        # store 查询, "0 张不出"的口径归输出层
+        "opp_deck_left": opp_deck_left(st),
         # 斩杀线 plan 原样透传(契约 §3); _carddb 供 plan_line/stat_text 出名
         # (stat_text 不得再收 carddb 形参 —— watcher 调用点签名不变)
         "plan": plan, "_carddb": carddb,
@@ -559,33 +578,52 @@ def plan_rows(f: dict) -> list[tuple[str, str]]:
     return rows
 
 
+def opp_deck_left(st) -> int | None:
+    """对面牌库实时剩余(机读事实, CREATE_GAME 起即可用)。对手未解析出
+    或 0 张(夹具无牌库实体/局终) → None —— 诚实不编造。"""
+    opp = st.opponent_key()
+    if opp is None:
+        return None
+    n = st.deck_count(opp)
+    return n if n > 0 else None
+
+
+def opp_deck_suffix(total, left) -> str:
+    """"总数·剩N"组合段(2026-11-28 拍板: 总数+剩余都显示)。
+    任一缺失只出有的那个; 都缺 → 空串(调用方据此整段不出)。"""
+    seg = ""
+    if total is not None:
+        seg += f"{total}"
+    if left is not None:
+        seg += f"·剩{left}" if seg else f"剩{left}"
+    return seg
+
+
 def stat_text(f: dict) -> str:
     """信息区字段 → 两行文本(控制台/会话文件用; 悬浮窗走分格面板)。
-    斩杀行双口径(2026-09-18 spec): 法力可行链(lethal_est=False) →
-    `斩杀 X(场A+线B)`; 理论粗估(lethal_est=True) → `斩杀 理论X(手A+库B+场C)`,
-    无法力约束不构成可斩依据。can_kill 时追加 `,可斩`。手牌减费在身时行尾
-    追加 减N(来源) 段; 无减费保持两段。plan.lethal 时末尾追加第三行
-    "可斩: 线 伤X+场Y ≥ Z"(措辞归 render); 无第三行时不影响前两行。"""
+    手牌减费在身时行尾追加 减N(来源) 段; 无减费保持两段。
+    plan.lethal 时末尾追加第三行"可斩: 线 伤X+场Y ≥ Z"(措辞归 render);
+    无 plan/非可斩 → 与两行版逐字节一致(零变化铁律: 非可斩的"最优"行
+    只进悬浮窗推荐区(render.plan_rows), 绝不漏进控制台输出)。"""
     q = lambda v: "?" if v is None else str(v)               # noqa: E731
     if f["enemy_total"] is None:
         enemy_txt = "?"
     else:
         enemy_txt = f"{f['enemy_total']}({f['enemy_hp']}血+{f['enemy_armor']}甲)"
+    # 对面牌库段(总数先验+实时剩余): 任一可用即出(文本是信息区"变化才发"
+    # 去重键, 剩余数变化自然触发重发 —— 面板敌格细节同步)
+    suffix = opp_deck_suffix(f.get("opp_deck_total"), f.get("opp_deck_left"))
+    deck_txt = f" │ 对面牌库{suffix}" if suffix else ""
     kill_mark = ",可斩" if f["can_kill"] else ""
-    if f.get("lethal_est"):
-        lethal_txt = (f"理论{f['lethal']}(手{f['lethal_hand']}"
-                      f"+库{q(f['lethal_deck'])}"
-                      f"+场{f['lethal_board']}{kill_mark})")
-    else:
-        lethal_txt = (f"{f['lethal']}(场{f['lethal_board']}"
-                      f"+线{f['lethal_hand']}{kill_mark})")
     line2 = (f"回费 +{f['ramp']}(手{f['ramp_hand']}+库{q(f['ramp_deck'])})"
              f" │ 费 组{q(f['cost_list'])}/库{q(f['cost_deck'])}/手{f['cost_hand']}")
     disc = f.get("discount") or {}
     if disc.get("total"):
         srcs = "·".join(disc.get("sources") or [])
         line2 += f" │ 减{disc['total']}" + (f"({srcs})" if srcs else "")
-    txt = (f"敌 {enemy_txt} │ 斩杀 {lethal_txt}"
+    txt = (f"敌 {enemy_txt}{deck_txt} │ 斩杀 {f['lethal']}"
+           f"(手{f['lethal_hand']}+库{q(f['lethal_deck'])}"
+           f"+场{f['lethal_board']}{kill_mark})"
            f" │ 法强 {f['spellpower']}\n{line2}")
     plan = f.get("plan") or {}
     line3 = _lethal_line(plan, f.get("_carddb")) if plan.get("lethal") else None

@@ -109,6 +109,45 @@ def test_advice_msg_carries_machine_fields(tmp_path):
     assert advs[0].data == stub_adv, "advice Msg 未携带机读字段"
 
 
+def test_opp_deck_total_shown_at_game_start(tmp_path):
+    """游戏开始即展示对面牌库总数(2026-09-17 实证: CREATE_GAME 即知 30/40/20,
+    真语料切片夹具)。只挂捕获事件一次, 不重复刷; 0(未建库)不编造。"""
+    cfg = Config.load({"overlay_enabled": False, "auto_training": False,
+                       "data_dir": str(tmp_path), "battletag": "湫然#51704"})
+    carddb = CardDB(cfg.cache_dir / "cards.zh.json")
+    lines: list[str] = []
+    w = Watcher(cfg, carddb, out=lambda m: lines.append(m.full))
+    w.run_replay(FIXTURE.parent / "mulligan_deck_total.log")
+    hits = [t for t in lines if "对面牌库" in t]
+    assert hits, "游戏开始未展示对面牌库总数"
+    # 链路行: 只挂捕获事件一次; 信息区文本同载(变化才发的去重键)
+    assert any("对面牌库40张" in t and "起手可留" in t for t in hits), hits
+    assert len([t for t in hits if "起手可留" in t]) == 1, hits
+    assert any(t.startswith("敌 ") and "对面牌库40" in t for t in hits), hits
+    # 双显示(2026-11-28 拍板): 剩余 CREATE_GAME 即出 → 发牌后下降 → 捕获后合流
+    stats = [t for t in hits if t.startswith("敌 ")]
+    assert any("对面牌库剩40" in t for t in stats), stats
+    assert any("对面牌库剩36" in t for t in stats), stats
+    assert any("对面牌库40·剩36" in t for t in stats), stats
+
+
+def test_opp_deck_total_omitted_when_deck_unknown(tmp_path):
+    """夹具无牌库实体(deck_count=0) → 不出"对面牌库"行, 诚实不编造;
+    既有起手可留行为零变化。"""
+    cfg = Config.load({"overlay_enabled": False, "auto_training": False,
+                       "data_dir": str(tmp_path), "battletag": "湫然#51704"})
+    carddb = CardDB(cfg.cache_dir / "cards.zh.json")
+    lines: list[str] = []
+    w = Watcher(cfg, carddb, out=lambda m: lines.append(m.full))
+    src = FIXTURE.parent.joinpath("mulligan_offer.log").read_text(
+        encoding="utf-8").splitlines()
+    w._feed_many(src)
+    w._after_batch()
+    assert not any("对面牌库" in t for t in lines)
+    offer = [t for t in lines if "起手可留" in t]
+    assert offer and "第1张、第2张、第3张" in offer[-1]
+
+
 def test_tail_state_classification():
     """尾包完整性判定的行形契约: 包节头/续写/组边界(含 PowerTaskList 镜像流)。"""
     from hsbot.watcher import _tail_state

@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .adapter import (game_meta, is_play_block, new_parser,
                       reset_player_manager, resolve_friendly, walk_packets)
+from . import deckmatch
 from .analysis import EffectAnalyzer, assemble_snapshot, lethal_plan
 from .effects import EffectCache
 from .carddb import CardDB
@@ -29,9 +30,9 @@ from .knowledge import DeckKnowledge, parse_decks_log
 from .mulligan_ai import MulliganAdvisor, models_root_for
 from .play_ai import PlayAdvisor
 from .play_ai import models_root_for as play_models_root_for
-from .overlay import (KIND_ADVICE, KIND_CHAIN, KIND_GAME_END, KIND_NOTICE,
-                      KIND_SNAPSHOT, KIND_STAT, Msg, TAG_MY, TAG_OPP,
-                      TAG_UNKNOWN)
+from .overlay import (KIND_ADVICE, KIND_CHAIN, KIND_GAME_END, KIND_MATCHUP,
+                      KIND_NOTICE, KIND_SNAPSHOT, KIND_STAT, Msg, TAG_MY,
+                      TAG_OPP, TAG_UNKNOWN)
 from .persist import SessionStore, atomic_write_text
 from .render import chain_line, game_end_line, snapshot_block, snapshot_line, \
     stat_fields, stat_text
@@ -42,16 +43,21 @@ log = logging.getLogger("hsbot.watcher")
 from .pipeline import (StreamContext, build_line_pipeline,
                        _CREATE_GAME_MARK, _tail_state)  # noqa: F401  重导出供测试
 
-# store 事件种类 → 输出 Msg 种类(缺省 chain); advice 走独立分色高亮
-_MSG_KIND_BY_EVENT = {"mulligan_offer": KIND_ADVICE, "play_offer": KIND_ADVICE}
+# store 事件种类 → 输出 Msg 种类(缺省 chain); advice 走独立分色高亮,
+# matchup_advice 走侧栏区2/3 消费契约(overlay poll 按 KIND_MATCHUP 分流)
+_MSG_KIND_BY_EVENT = {"mulligan_offer": KIND_ADVICE, "play_offer": KIND_ADVICE,
+                      "matchup_advice": KIND_MATCHUP}
 
 
 def _msg_kind_for(evt: dict) -> str:
-    """事件 → 输出种类: 专用分色只给我方的事件(对手的留牌/出牌建议信息行走
-    普通链路色 —— 金色 advice 语义专属"我方建议", 审计 2026-09-14 低#7)。"""
+    """事件 → 输出种类: 金色 advice 专用分色只给我方的事件(对手的留牌/出牌
+    建议信息行走普通链路色 —— advice 语义专属"我方建议", 审计 2026-09-14
+    低#7); matchup_advice 恒挂对手证据却非"我方建议"语义, 也不走金色,
+    是侧栏消费契约(第1轮审计修复: 此前 actor 门把它压回 chain, 与 overlay
+    的 KIND_MATCHUP 分支接缝断裂, 生产链路下区2/3 永不更新)。"""
     kind = evt.get("kind")
     msg_kind = _MSG_KIND_BY_EVENT.get(kind, KIND_CHAIN)
-    if msg_kind != KIND_CHAIN and evt.get("actor") != evt.get("friendly"):
+    if msg_kind == KIND_ADVICE and evt.get("actor") != evt.get("friendly"):
         return KIND_CHAIN
     return msg_kind
 
@@ -72,6 +78,7 @@ class GameScope:
     pending_game_end: bool = False       # 终局快照延迟到批尾
     rich_events: list = field(default_factory=list)  # 富化后事件(随快照持久化)
     last_stat: str | None = None         # 信息区上一次内容(变化才发)
+    last_matchup: tuple | None = None    # 军师对战提示已发签名(变化才发, T-2)
     last_raw_path: Path | None = None    # 已导出的当局切片路径(收尾覆写用)
 
 
@@ -600,6 +607,7 @@ class Watcher:
             self._process_tree(self.parser.games[-1], flush=True)
             self._fire_pending_game_end()
         self._emit_stat()
+        self._maybe_matchup_advice()
 
     def _emit_stat(self) -> None:
         """上部信息区(敌血/斩杀/法强/回费/费用): 批尾重算, 变化才发 ——
@@ -627,6 +635,61 @@ class Watcher:
             return
         self.match.last_stat = text
         self._emit(Msg(KIND_STAT, ui=text, data=fields), KIND_STAT)
+
+    # ================= 军师对战提示(T-2 责任链新环) =================
+    def _maybe_matchup_advice(self) -> None:
+        """批尾派发(对手回合批尾/对手出牌批尾): 喂行阶段 PLAY 块的包尚未被
+        应用, 对手已见牌/牌库总数此时不完整 —— 同 _drain_pend_draws 的顺序
+        归位理由, 统一挂批尾。识别与建议事实走 analysis.enrich →
+        render @chain_renderer("matchup_advice")。
+        变化才发: 签名=(各候选(流派,相似度)序列, 策略行, 膨胀标注) ——
+        相似度=命中/已见总张数, 随已见证据变化(2026-11-29 契约 payload 无
+        remaining_hint, 匹配度/seen 标注的更新靠它); 策略文本恒定且证据
+        不变得零流量。静默(追平)期不发。"""
+        if self.mute or not (self.match and self.match.gs is not None
+                             and self.state == "IN_GAME"):
+            return
+        st = self.match.gs
+        if st.is_my_turn() or st.opponent_key() is None:
+            return                  # 只挂对手回合批尾; 我方回合批尾状态无新证据
+        evt = {"kind": "matchup_advice", "actor": st.opponent_key(),
+               "turn": st.turn,
+               "my_archetype": self._my_archetype_name(),
+               "archetype_dir": str(Path(self.cfg.data_dir)
+                                    / deckmatch.ARCHETYPE_SUBDIR),
+               "candidates_file": str(Path(self.cfg.data_dir)
+                                      / deckmatch.CANDIDATES_FILENAME)}
+        evt = self.analyzer.enrich(evt, st)     # 分析环: 识别/建议/膨胀标注
+        data = evt.get("data")
+        if not data:
+            return
+        sig = (tuple((c.get("archetype"), c.get("similarity"))
+                     for c in data.get("candidates") or []),
+               tuple(data.get("advice_lines") or []),
+               bool(data.get("inflated_hint")))
+        if sig == self.match.last_matchup:
+            return
+        self.match.last_matchup = sig
+        self._route(evt)                        # 富化幂等, 走统一链路出渲染行
+
+    def _my_archetype_name(self) -> str:
+        """我方流派名(现状来源, 缺失返回 "" 不硬编): 知识层卡组名
+        (=cfg.deck_name 同源)优先, 回退上次对局落盘的 decklist.json name
+        (回放切片/会话中途挂载时 Decks.log 不可用, 但 json 已持久化过)。"""
+        name = ""
+        if self.match is not None and self.match.knowledge is not None:
+            name = self.match.knowledge.deck_name or ""
+        if not name:
+            name = self.cfg.deck_name or ""
+        if not name:
+            try:
+                import json as _json
+                data = _json.loads((Path(self.cfg.data_dir) / "decks"
+                                    / "decklist.json").read_text(encoding="utf-8"))
+                name = data.get("name") or ""
+            except (OSError, ValueError):
+                name = ""
+        return str(name).strip()
 
     def _detect_game(self) -> None:
         n = len(self.parser.games)
@@ -803,7 +866,9 @@ class Watcher:
         else:
             tag = ""                     # advice 等专用分色: 不叠加人物色
         # 悬浮窗推荐区从机读字段渲染(不从文本反推); 控制台/文件不用 data
-        data = evt.get("advice") if msg_kind == KIND_ADVICE else None
+        # advice 专属分色用 advice 键; 其他事件自带 data 键(如 T-2 军师
+        # 对战提示)原样透传给侧栏消费方
+        data = evt.get("advice") if msg_kind == KIND_ADVICE else evt.get("data")
         self._emit(Msg(msg_kind, line, tag=tag, data=data), msg_kind)
 
     def _fire_pending_game_end(self) -> None:

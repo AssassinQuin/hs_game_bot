@@ -42,6 +42,7 @@
 - 打分：候选 = 深度 1 动作（每张可支付手牌 + 关键二连如"法强牌→法术"）；节点 = `trainer/states.flatten` 向量**特征差分**（费−、手牌数−1、场面攻血+、法强+、牌库−1 并入手牌期望），不需要模拟 GameStore；`score = trainer.value.predict(model_dir, snap')`。
 - 事件链加环不加分发（责任链契约）：store 发 `play_offer`（我方 `turn_start`；每次 `play` 后批尾重发）→ `analysis.enrich` 挂 advisor 富化 → `render` 加 `@chain_renderer("play_offer")` → KIND_ADVICE 金色高亮。
 - **开口门槛**：语料 <300 局不出排序，只出 T1 斩杀线（沿 mulligan `N_ADVICE_MIN` 思想，门槛随语料自动伸缩）。
+  > **2026-11-28 立法变更**（上句原文保留可追溯）：统一 300 局门废除，改为**每流派双门**——`value_meta.json` 的决策点行数 ≥100 **且** 时序留出 AUC ≥0.60 才开口排序（缺任一字段 = 不开口，旧产物向后兼容）；300 局降级为"完整可信"**措辞档**——流派局数 <300 时建议带 `limited=true` 机读字段，措辞降级归 render（证据行标注），不再参与开口判定。依据：四流派实测（素材行=决策点，时序留出 AUC）奇迹德 411 行/0.749、boarlock 155 行/0.607、40-戴欧斯德 102 行/0.392、铺场瞎 28 行/无法评估（留出仅 4 行）——0.60 压线放行 boarlock 并拦住 40 德。常量与依据注释见 `hsbot/consts.py`（`PLAY_ROW_MIN`/`PLAY_AUC_GATE`/`PLAY_FULL_GAMES`），训练侧字段恒写入见 `trainer/value.py`。
 - **时序**：`turn_start` 出主建议；每次打出后等抽牌/回费事件到齐（复用 pend 批尾派发）再重算；对手回合静默。
 - **验收**：回放切片上建议行与真实操作时刻对齐（`live-output-timing` 同款标准）；无模型/无卡表优雅降级（退化为只出斩杀线，卡名显示 card_id）。
 
@@ -270,10 +271,14 @@ dict 的序列化负债、cast_draw 触发句被 Draw 族误标一条 Draw(1)（
   当拍可执行）必须居首；play_offer 是本回合的统计最优，时效以回合为限，
   优先于早已过期的开局留牌行（留牌只服务 T1，之后是陈旧事实）；支撑小字
   恒殿后。恰好 top3 = 线行/play 主行/留牌主行。值驻留与局终 reset 语义不变。
-- **开口门槛**：`PLAY_N_GAMES_MIN = 300`（依据见 §1-T2 原文与模块 docstring；
-  统计功效教训 = 留牌 v3 评审"门控不过就退回低风险输出"）。门槛数据源 =
-  产物 `value_meta.json` 的 `n_games`（trainer/value.py 训练时写入，随语料
-  自动伸缩，达标自动开口，无需配置；缺键按 0 计=诚实静默）。
+- **开口门槛**（2026-11-28 立法变更，原 300 局统一门原文见 §1-T2 保留行）：
+  **每流派双门** = `value_meta.json` 决策点行数 ≥100 且 时序留出 AUC ≥0.60
+  （`play_ai.gate_pass`；常量 `consts.PLAY_ROW_MIN`/`PLAY_AUC_GATE`，依据
+  注释随常量；缺任一字段=null/旧产物 → 诚实静默，向后兼容）。门槛数据源 =
+  产物 `value_meta.json` 的 `n_rows`/`test_auc`（trainer/value.py 训练时
+  **恒写入**，AUC 无法评估写 null；随语料自动伸缩，达标自动开口，无需配置）。
+  300 局降为"完整可信"措辞档：流派局数 <300 → 建议带 `limited=true` 机读
+  字段，降级措辞归 render 证据行（"未满300局仅供参考"）。
 - **开关**：config `play_ai`（默认开，同 `lethal_plan` 模式）；false →
   watcher 不建建议器，整条环静默。
 - **验收**（tests/test_play_ai.py，24 测；全套 283→307 绿）：候选枚举
@@ -300,5 +305,5 @@ dict 的序列化负债、cast_draw 触发句被 Draw 族误标一条 Draw(1)（
   无法进差分向量——ID 特征版（语料上千）自然解决。
 - **§3 数据闭环未建**：建议 vs 实际 `play` 的回测对账/偏差样本回流，等
   语料达 300 局、建议真实开口后才有数据可回。
-- **value 训练侧 AUC 门控未挂**：advisor 只设语料局数门槛；AUC 门控
-  （同 LR_AUC_GATE 思想）待 T4 换基座时一并定版。
+- **~~value 训练侧 AUC 门控未挂~~**（2026-11-28 已落地：每流派双门含
+  AUC ≥0.60，见 §1-T2 立法变更与 `consts.PLAY_AUC_GATE`；换基座 T4 时再校准档位）。

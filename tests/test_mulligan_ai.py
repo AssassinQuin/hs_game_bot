@@ -138,6 +138,38 @@ def test_render_mulligan_offer_fallback_and_advice():
     assert "【留牌建议·vs牧师·后手】留 好牌(+20.0%) │ 换 坏牌" in line
 
 
+def test_mulligan_line_carries_opp_deck_total():
+    """游戏开始事实(2026-09-17 实证: CREATE_GAME 即知对面牌库 30/40/20):
+    对面牌库总数挂捕获的发牌行尾(链路行); 未捕获不出现(诚实不编造)。"""
+    evt = {"kind": "mulligan_offer", "msg": "起手可留: 第1张、第2张、第3张",
+           "opp_deck_total": 40}
+    assert "对面牌库40张" in chain_line(evt, NO_DB)
+    adv = {"opp_class": "PRIEST", "coin": True, "keep": ["GOOD"], "drop": ["BAD"],
+           "per_card": {"GOOD": {"name": "好牌", "gain": 0.2},
+                        "BAD": {"name": "坏牌", "gain": None}}}
+    assert "对面牌库30张" in chain_line(
+        {"kind": "mulligan_offer", "advice": adv, "opp_deck_total": 30}, NO_DB)
+    # 未捕获 → 零变化(无后缀), 不给假数
+    assert "对面牌库" not in chain_line(
+        {"kind": "mulligan_offer", "msg": "起手可留: X"}, NO_DB)
+    assert "对面牌库" not in chain_line(
+        {"kind": "mulligan_offer", "advice": adv}, NO_DB)
+
+
+def test_advice_rows_ignore_opp_deck_total():
+    """推荐区不承载对面牌库(2026-09-17 用户拍板: 归上方信息区敌格) ——
+    advice_rows 不读该键: 真实建议即使混入 opp_deck_total 也绝不渲染出
+    "对面牌库"行(防事实回流推荐区); 空/None → [] 契约不变。"""
+    from hsbot.render import advice_rows
+    assert advice_rows(None) == []
+    assert advice_rows({}) == []
+    adv = {"keep": ["GOOD"], "drop": [], "per_card": {},
+           "opp_class": "PRIEST", "coin": False, "opp_deck_total": 40}
+    rows = advice_rows(adv)
+    assert rows[0][1] == "advice"
+    assert all("对面牌库" not in t for t, _ in rows)
+
+
 def test_hero_class_prefers_carddb_then_fallback(tmp_path):
     from hsbot.mulligan_ai import hero_class
 

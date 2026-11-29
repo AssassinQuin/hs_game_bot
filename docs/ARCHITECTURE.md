@@ -76,6 +76,7 @@ Piece 语义 / play 转移, 形成收敛闭环(不自动改规则)。
 | `overlay.OutputHub/OverlayWindow` | 输出三路分发+三区悬浮窗(上信息区/中上部推荐区/中下日志流, 上两区实底不透明)+分色+几何记忆+局终清空重置 | 不做游戏决策(机读字段驱动, 不从文本反推) |
 | `analysis.assemble_snapshot` | store/knowledge → (SimSnapshot, pieces) 装配投影 | 不改状态; planner 依赖铁律不破 |
 | `watcher.AuditExporter` | 预测-实测对账 JSONL 落盘 | 不做游戏决策; 零干扰(失败仅 WARNING) |
+| `hsbot/executor/`(coords / motion / win / backend / mouse) | 鼠标输入模拟:窗口定位、坐标换算、带安全闸的注入后端、移动点击拖拽(设计见 superpowers/specs/2026-11-27-autoplay-executor-design.md) | 不截屏识图(E2); 不做决策与场景状态机(E3); 不 import hsbot 其他模块; 默认不注入 |
 
 ## 3. 设计模式落位
 

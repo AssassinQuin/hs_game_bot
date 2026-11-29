@@ -29,6 +29,10 @@ hs_game_bot/
 │  ├─ corpus.py                     # 训练语料导出(jsonl + 原始切片 + import-all)
 │  ├─ mulligan_ai.py                # 留牌纯推理层(与 trainer 共用结论函数)
 │  ├─ render.py / overlay.py / main.py
+│  └─ executor/                     # 执行层(手):鼠标输入模拟,默认不注入(2026-11-27, E1)
+│     ├─ coords.py / motion.py      # 纯函数:坐标换算 / 轨迹与时序
+│     ├─ win.py / backend.py        # ctypes 系统调用 / 带安全闸的输入后端
+│     └─ mouse.py / __main__.py     # 移动·点击·拖拽门面 / probe 只读诊断
 ├─ planner/                         # T1 斩杀 DFS(纯函数; 只许 import hsbot.consts)
 │  ├─ pieces.py / simstate.py / dfs.py / plan.py
 └─ trainer/                         # 离线训练系统(单向依赖 trainer→hsbot)

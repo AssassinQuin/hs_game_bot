@@ -1,0 +1,63 @@
+# 流派画像卡 v0.1 (2026-11-28 初稿, 待审校)
+# 来源: 教学调研(NGA/营地/HSMonk, 2026-11 环境 37.0.2) + 本机语料实测(34 局)
+# 注意: 胜利条件=10 只野猪(2026-07-21 补丁 36.0.3 从 7 只上调), 勿沿用旧攻略"7 只"说法
+name: boarlock
+name_cn: 恩佐斯猪术(猪刀术/Boarlock)
+class: WARLOCK
+format: wild
+size: 30
+deck_code: AAEBAcn1AgTX7QPlsATfggeF6wcN/A+NxwLnywL40AK1uQPT+QO4uAXT+gWEngb3owaVswaEmQfWvgcAAA==
+updated: 2026-11-28
+
+archetype:
+  type: otk             # 资源型 OTK/展开卡组, 自带 AOE 对快攻一战之力
+  engine: "魔眼秘术师/飞翼焊装把 15 费恩佐斯弃掉 → 残暴的恐龙统领亡语拉恩佐斯(0成本进场, 每召唤过一个亡语随从恩佐斯费用-1) → 古神技能循环复活亡语随从"
+  win_condition: "凑满 10 只艾尔文野猪死亡 → 装备 15/3 真理之剑(锯齿符文剑)两刀砍死(15×2=30 固定斩杀)"
+  key_cards:
+    - {card: 恩佐斯，梦境之末, role: 唯一单张终端, note: "15费古神(≈泰坦机制),《黑暗帝国统治》新卡; 四技能: 复活4亡语/发现5费亡语/附双倍亡语AOE/触发亡语两次"}
+    - {card: 艾尔文野猪, role: 胜利计数器}
+    - {card: 残暴的恐龙统领, role: 弃牌→恩佐斯进场发动机}
+    - {card: 魔眼秘术师, role: 弃恩佐斯执行者+嘲讽墙}
+    - {card: 飞翼焊装, role: "弃恩佐斯=全场15伤清场; 弃古尔丹之手=6伤+抽3"}
+    - {card: 古尔丹之手, role: 弃牌流过牌核心}
+    - {card: 自爆绵羊+亵渎, role: 经典送猪组合}
+  variants_note: "本机=多米诺效应版(NGA 11-26 帖仅差一张: 吸取灵魂×2); 旗舰版带恶魔计划×2(对贼/组合技)"
+
+curve: {0: 4, 1: 9, 2: 4, 3: 6, 4: 2, 5: 2, 6: 2, 15: 1}   # 本机 decklist 统计(极端低曲线+单张15费终端)
+
+mulligan:
+  always_keep: [恩佐斯，梦境之末, 魔眼秘术师, 自爆绵羊, 艾尔文野猪, 液力压裂, 腐心树妖, 咒怨之墓]   # HSMonk 留牌率 61-90%
+  toss: [锅炉燃料, 残暴的恐龙统领, 海中向导芬利爵士, 牺牲魔典, 黑暗契约, 末日仪式]   # 中后段组件
+  vs_aggressive: "必留自爆绵羊/亵渎/魔眼秘术师/野猪; 苟住场面比抢启动重要(血量健康活到启动回合)"
+  vs_rogue: "全力找恶魔计划(旗舰版); 本机多米诺效应版按通用留牌"
+  vs_slow: "找咒怨之墓/液力压裂/芬利掏牌三件套, 组件到手即下少贪过牌; 留古尔丹之手防弃牌干扰"
+  pacing: "4-6 费启动(NGA 实战: 大部分 5 费烧绳砍一刀站一地); 对慢速可不追求最快提刀"
+
+matchups:   # local=本机实测 | web=HSMonk 钻五-传说近7天(2026-11-21~28)
+  WARRIOR:  {local: {n: 2, win: 0.50}, web: 0.65, play: "卖血+绵羊/亵渎连清, 恐龙统领拉恩佐斯反场"}
+  MAGE:     {web: 0.70}
+  HUNTER:   {web: 0.71}
+  DEATHKNIGHT: {web: 0.69}
+  SHAMAN:   {web: 0.66}
+  DEMONHUNTER: {local: {n: 1, win: 0.0}, web: 0.48, why: "最差对局=铺场瞎(公诉人锁节奏+传送门塞猪场)"}
+  ROGUE:    {local: {n: 1, win: 1.0}, web: 0.53, play: "对恩佐斯贼/奇迹贼: 恶魔计划破坏手牌组合技(旗舰版); 比启动速度"}
+  WARLOCK:  {local: {n: 14, win: 0.64}, web: 0.54, play: "镜像比手速和猪数"}
+  PRIEST:   {local: {n: 3, win: 0.67}, web: 0.51, why: "脏牧脏鼠是唯一破坏点(恩佐斯仅一张)", play: "恩佐斯早进弃牌池(弃掉的随从脏鼠拉不走); 少贪过牌"}
+  PALADIN:  {local: {n: 2, win: 0.50}, web: 0.51, play: "圣契骑复生嘲讽墙拖回合, 提前攒恩佐斯技能循环"}
+  DRUID:    {local: {n: 3, win: 0.67}, web: 0.58, play: "对 OTK 德比启动速度"}
+  threats: [脏鼠, 锋鳞, 灰烬(快暗针对牌)]   # 恩佐斯单张=唯一软肋
+  meta_context: "HSMonk 2026-11 下旬: 胜率57%, 出场率13-15%, Tier S 狂野出场率第一(当前狂野马王); 营地称'新王朝卡组'"
+
+stats_local:
+  games: 34
+  win_rate: 0.63          # 17胜10负(另7局无结果记录)
+  avg_turns: 12.8
+  note: "操作回合长, 吃手速: 先算好亵渎链和送猪次数再出牌(NGA/营地共识)——对自动执行层是重要提醒"
+
+sources_web:
+  - "HSMonk Boarlock(Wild) 数据页: https://hsmonk.com/meta/wild/boarlock"
+  - "NGA 野猪术王朝了啊 八十胜率上传(2026-11-21): https://bbs.nga.cn/read.php?tid=47956267"
+  - "NGA 这猪术也太没脑子了吧(2026-11-26, 完整卡表): https://bbs.nga.cn/read.php?tid=47987217"
+  - "营地 无伤过补丁!狂野30猪刀术(2026-11): https://www.iyingdi.com/tz/post/5812552"
+  - "Hearthstone Wiki Elwynn Boar(7→10只修改史): https://hearthstone.wiki.gg/wiki/Elwynn_Boar"
+code_match: "未搜到逐字节相同原帖; 与 NGA 11-26 帖仅一张之差(吸取灵魂×2→多米诺效应×2), 主骨架与 HSMonk 最流行卡表一致"

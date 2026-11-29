@@ -1,0 +1,61 @@
+# 流派画像卡 v0.1 (2026-11-28 初稿, 待审校)
+# 来源: 教学调研(NGA/17173/HSMonk, 2026-11 环境 37.0.2) + 本机语料实测(5 局)
+# 身份考证: 国服"铺场瞎"=狂野一决胜负任务瞎=英文追踪器 Token DH, 同一流派
+# 注意: 任务每段"一回合抽4张"已于 2026-11-03 补丁 37.0.2 上调为 5 张, 勿沿用旧攻略"4 张"
+name: 铺场瞎
+name_en: Token DH (Final Showdown Quest DH)
+class: DEMONHUNTER
+format: wild
+size: 30
+deck_code: AAEBAYfPBgz8owOVzQP39gPu7QScmgbungbEuAb8wAaKqgeSqgeTqgfisQcJqbwD8skDztID9fYDivcDn/EG4/EGkr8Hk+gHAAA=
+updated: 2026-11-28
+
+archetype:
+  type: hybrid          # 超展开+多路斩杀(铺场/任务→疲劳杀/冲锋杀/风怒杀)
+  engine: "一决胜负任务线(三段: 每段一回合内抽5张, 奖励层层减费) → 最终奖励 Demonslayer Kurtrus: 整局抽到的牌-2费 → 7费怒缚蛮兵/愤怒残魂减到1-3费连续铺嘲讽墙"
+  win_condition: "四路斩杀(NGA 总结): ①蛮兵接公诉人(锁对手回合) ②阿兰娜+奋战疲劳杀(阿兰娜把自己回合疲劳伤害转给对手, 疲劳10-15顺时20+) ③姐夫风怒布洛克斯加 ④降落伞嗜血"
+  key_cards:
+    - {card: 一决胜负, role: 任务线, note: "100%留牌率"}
+    - {card: 布洛克斯加的奋战, role: 任务主引擎(全场1伤+每死一随从抽一张)}
+    - {card: 孵化池+跳虫, role: 铺场+送死素材(星际异虫组件)}
+    - {card: 飞行员帕奇斯, role: "洗六张降落伞: 抽牌=铺场双料", note: "93%留牌率; 邪能学说可复制帕奇斯"}
+    - {card: 布洛克斯加, role: 冲锋终结, note: "杀满4只来自阿古斯的恶魔回手; 配套第一道阿古斯传送门(给对手送1/1: 死亡时己方抽牌+下一道门洗入己方牌库)"}
+    - {card: 极限追逐者阿兰娜, role: 疲劳斩杀核心}
+    - {card: 公诉人梅尔特拉尼克斯, role: "锁对手下回合只能用最左/最右牌"}
+  variants_note: "本机=旗舰版(HSMonk 最流行逐卡一致); 无界空宇版(59%)用任务引擎白嫖 100 费空宇清场"
+
+curve: {0: 1, 1: 15, 2: 7, 3: 2, 4: 1, 5: 1, 7: 3}   # 本机 decklist 统计(1费海+7费三个无限减费大墙)
+
+mulligan:
+  always_keep: [一决胜负, 飞行员帕奇斯, 布洛克斯加的奋战, 孵化池, 疾速矿锄, 黑暗贿赂]   # HSMonk 留牌率 86-100%, 手牌胜率60%
+  situational: [第一道阿古斯传送门, 时间咒符, 敏捷咒符, 跳虫, 塞纳留斯之斧]   # 有配套再留
+  toss: [活化扫帚, 灵魂盛宴, 法力燃烧, 邪能学说, 愤怒残魂, 了不起的杰弗里斯, 公诉人梅尔特拉尼克斯, 极限追逐者阿兰娜, 怒缚蛮兵]
+  vs_aggressive: "起手可全换找奋战(布洛克斯加的奋战): 有它解场抽牌链就是大优(NGA 11-08 实战帖)"
+  vs_slow: "任务三件套+传送门为主; 2费有黑暗贿赂直接抽"
+  vs_otk: "任务+最快抽牌链, 公诉人留到对手关键回合锁节奏; 削弱后靠时间/敏捷咒符跨回合凑单回合5张"
+  pacing: "约4费任务正式启动; 任务进度4/5时规划好每张牌吃不吃减费"
+
+matchups:   # local=本机实测 | web=HSMonk 钻五-传说近7天
+  WARLOCK:  {web: 0.67, why: "头号克星对局(恩佐斯猪术): 塞传送门——给他塞两个门他就无法提刀(N GA 原话); 先展开+公诉人锁一回合基本锁定胜局", note: "本机术士对局样本在 boarlock 侧"}
+  WARRIOR:  {web: 0.62, play: "全换找奋战; 控铺场频率优先于抢脸, 蛮兵展开后对面只能赌开炮"}
+  DRUID:    {web: 0.55, play: "对 OTK 德比启动速度, 输点在对方天胡跳费"}
+  PRIEST:   {web: 0.46, why: "快暗直伤富裕/脏牧偷牌——劣势档", play: "别一回合全交奋战, 分散投资"}
+  ROGUE:    {web: 0.42, why: "最差档(缺少飞翼滑翔后位移手段少)", play: "公诉人留其关键回合"}
+  # 本机仅 5 局(2胜2负)不足以判分职业
+  meta_context: "HSMonk 2026-11 下旬: 胜率56%, Tier S 但出场率仅~1%(操作难度大偏冷门); 营地称'环境长青客', 11-03 削弱后'明削暗增'"
+  key_property: "恩佐斯猪术(狂野出场率第一)的头号克星——两条主力互为天敌, 流派池化训练的对局特征样本价值高"
+
+stats_local:
+  games: 5
+  win_rate: 0.50          # 2胜2负(另1局无结果)
+  avg_turns: 10.6
+  note: "样本过小, 分职业数据待积累; 自动执行层注意: 任务线'一回合抽5张'与阿古斯门/降落伞洗牌库的长链结算"
+
+sources_web:
+  - "HSMonk Token DH(Wild) 数据页: https://hsmonk.com/meta/wild/token-dh"
+  - "NGA 回归玩家狂野上分卡组推荐:任务瞎,暗牧(2026-11-08, 留牌+对局最详细): https://ngabbs.com/read.php?tid=47873140"
+  - "NGA 本月传说卡组推荐·任务瞎(2026-11-13, 标题卡表即'铺场瞎'): https://bbs.nga.cn/read.php?tid=47908536"
+  - "17173 黑暗帝国的统治狂野卡组分享(2026-11-14): http://news.17173.com/content/11142026/141959649.shtml"
+  - "营地 狂野日报 20261109: https://www.iyingdi.com/tz/post/5834669"
+  - "Hearthstone Wiki Final Showdown(三段结构+37.0.2削弱史): https://hearthstone.wiki.gg/wiki/Final_Showdown"
+code_match: "与 NGA 11-08 任务瞎/HSMonk Token DH 最流行卡表逐卡一致(仅皮肤不同); 与 NGA 11-13'铺场瞎'仅时间咒符↔飞翼滑翔一张之差"
