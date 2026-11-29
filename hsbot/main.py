@@ -134,6 +134,14 @@ def main(argv=None) -> None:
 
     watcher = Watcher(cfg, carddb, out=hub, hub=hub)
 
+    # 卡表后台自动更新(T-4 2026-11-29): 仅实时模式(回放/子命令早退不走此)。
+    # daemon 线程绝不阻塞启动; 下载/比较/落盘/推送一切失败只打一行日志,
+    # 绝不影响 bot。不热重载 carddb —— carddb 在上方已一次性读卡表,
+    # 更新落盘后下次启动生效(hsbot/cardupdate.py)。
+    if not cfg.replay:
+        from .cardupdate import spawn_background_update
+        spawn_background_update(cfg)
+
     def run_bot() -> None:
         try:
             if cfg.replay:

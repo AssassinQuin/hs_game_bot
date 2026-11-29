@@ -62,6 +62,13 @@ DEFAULTS = {
     "auto_train_models": True,  # 语料落盘后局终后台增量训练(mulligan/material/
                                 # value 三连子进程; 审计 2026-09-14: 旧键名
                                 # auto_train_model 不在 schema, 是关不掉的死开关)
+    # 卡表自动更新(T-4 2026-11-29, hsbot/cardupdate.py)
+    "card_db_autoupdate": True,  # 实时模式启动时后台线程检查 HearthstoneJSON 并
+                                 # 更新卡表: 有变化才原子落盘, 失败只打日志绝不
+                                 # 影响 bot; 更新下次启动生效(不热重载 carddb)
+    "card_db_autopush": True,    # 卡表有实际更新后自动 git 单文件提交+推送
+                                 # (仅 cards.zh.json; push 失败降级日志,
+                                 #  下次启动自愈补推遗留改动)
 }
 
 _FIELDS = tuple(DEFAULTS)  # Config.__init__ 的合法键
@@ -110,7 +117,8 @@ class Config:
     _BOOL = ("console_echo", "overlay_enabled", "overlay_topmost",
              "overlay_borderless", "overlay_log_transparent",
              "auto_training", "auto_train_models",
-             "mulligan_advice", "lethal_plan", "play_ai")
+             "mulligan_advice", "lethal_plan", "play_ai",
+             "card_db_autoupdate", "card_db_autopush")
     _PATH = ("logs_dir", "data_dir", "training_dir")
 
     def __init__(self, **values) -> None:

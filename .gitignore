@@ -22,7 +22,11 @@ Thumbs.db
 
 # hsbot 运行时生成物
 data/sessions/
-data/cache/
+# 卡表入库(T-4 2026-11-29: 启动后台自动更新+单文件推送, 用户明令),
+# 其余缓存仍排除 —— 注意必须用 /* 而非 data/cache/: 排除目录本身后
+# git 不会进入该目录, 否定模式(!)对目录内文件不生效
+data/cache/*
+!data/cache/cards.zh.json
 data/decks/
 data/overlay_state.json
 
